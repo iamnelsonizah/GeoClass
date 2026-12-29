@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ os.environ.setdefault("GEOCLASS_DB_PATH", os.path.join(tempfile.mkdtemp(), "test
 with patch("gee_service.initialize_gee", return_value=True):
     from main import app
     from project_service import init_projects_db, save_project, get_project, list_projects, delete_project
+    from jobs_service import job_manager
     from storage import database
     from gee_service import embedding_year
     from classifier import parse_custom_training_fc, CLASS_NAME_TO_ID
@@ -18,6 +20,18 @@ class TestRoadmapItems(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)
+
+    def test_jobs_are_only_reachable_by_id(self):
+        job_id = job_manager.submit_task("test", {}, lambda: {"ok": True})
+        self.assertEqual(self.client.get("/api/jobs").status_code, 404)
+        self.assertEqual(self.client.get("/api/jobs/").status_code, 404)
+        for _ in range(50):
+            job = self.client.get(f"/api/jobs/{job_id}").json()
+            if job["status"] == "completed":
+                break
+            time.sleep(0.02)
+        self.assertEqual(job["result"], {"ok": True})
+        self.assertEqual(self.client.get("/api/jobs/not-a-job").status_code, 404)
 
     def test_embeddings_only_for_about_a_year(self):
         self.assertEqual(embedding_year("2024-01-01", "2024-12-31"), 2024)
