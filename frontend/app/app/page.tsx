@@ -2040,7 +2040,7 @@ export default function Home() {
         activeData={customTrainingData}
         onApplyTrainingData={(data) => {
           setCustomTrainingData(data);
-          setSuccessMessage(data ? 'Your field samples will be used in the next analysis.' : 'Field samples removed. The next analysis uses Dynamic World samples.');
+          setSuccessMessage(data ? 'Your field samples will be used in the next analysis.' : 'Field samples removed. The next analysis uses automatic samples.');
         }}
       />
 

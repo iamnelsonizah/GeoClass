@@ -1,7 +1,8 @@
 import os
 import logging
 import base64
-from typing import Dict, Any, List
+from datetime import date
+from typing import Dict, Any, List, Optional
 import ee
 from dotenv import load_dotenv
 
@@ -205,6 +206,36 @@ def get_dynamic_world_confidence(aoi: ee.Geometry, start_date: str, end_date: st
     )
     label = get_dynamic_world_composite(aoi, start_date, end_date).toInt()
     return probabilities.updateMask(label.mask()).arrayGet(label.unmask(0)).rename('confidence')
+
+# ESA WorldCover codes in the order of GeoClass labels (see classifier.LULC_CLASSES)
+WORLDCOVER_TO_LABEL = {80: 0, 10: 1, 95: 1, 30: 2, 90: 3, 40: 4, 20: 5, 50: 6, 60: 7, 100: 7, 70: 8}
+
+def get_worldcover_labels() -> ee.Image:
+    """ESA WorldCover 2021 (10 m) with GeoClass labels."""
+    codes, labels = list(WORLDCOVER_TO_LABEL), list(WORLDCOVER_TO_LABEL.values())
+    return ee.ImageCollection('ESA/WorldCover/v200').first().remap(codes, labels).rename('label')
+
+def embedding_year(start_date: str, end_date: str) -> Optional[int]:
+    """
+    The calendar year whose satellite embeddings describe this period, or None. They sum up a
+    whole year, so a shorter period (a flood, one season) must be judged on its own images.
+    """
+    start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    if not 270 <= (end - start).days <= 400:
+        return None
+    middle = start + (end - start) / 2
+    return middle.year if middle.year >= 2017 else None
+
+def get_satellite_embeddings(aoi: ee.Geometry, year: int) -> Optional[ee.Image]:
+    """Google's yearly satellite embeddings (64 bands, 10 m), or None if that year isn't out yet."""
+    images = (
+        ee.ImageCollection('GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL')
+        .filterBounds(aoi).filterDate(f'{year}-01-01', f'{year + 1}-01-01')
+    )
+    if images.size().getInfo() == 0:
+        return None
+    # Gaps are filled so that they don't become holes in the map
+    return images.mosaic().unmask(0).clip(aoi)
 
 def add_ndvi(image: ee.Image) -> ee.Image:
     """

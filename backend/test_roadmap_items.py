@@ -11,12 +11,20 @@ with patch("gee_service.initialize_gee", return_value=True):
     from main import app
     from project_service import init_projects_db, save_project, get_project, list_projects, delete_project
     from storage import database
+    from gee_service import embedding_year
     from classifier import parse_custom_training_fc, CLASS_NAME_TO_ID
 
 class TestRoadmapItems(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)
+
+    def test_embeddings_only_for_about_a_year(self):
+        self.assertEqual(embedding_year("2024-01-01", "2024-12-31"), 2024)
+        self.assertEqual(embedding_year("2023-10-01", "2024-09-30"), 2024)
+        self.assertIsNone(embedding_year("2024-11-01", "2025-02-28"))  # one season
+        self.assertIsNone(embedding_year("2020-01-01", "2024-12-31"))  # several years
+        self.assertIsNone(embedding_year("2015-01-01", "2015-12-31"))  # before they start
 
     @patch("classifier.ee.FeatureCollection")
     @patch("classifier.ee.Feature")

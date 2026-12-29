@@ -121,8 +121,8 @@ for class_name, metrics in data["statistics"].items():
             How GeoClass turns satellite pixels into land cover maps.
           </h1>
           <p className="mt-6 text-[17px] text-[#535E57] max-w-[720px] leading-[1.6]">
-            GeoClass combines Sentinel-2 optical reflectance with Sentinel-1 radar backscatter, trains a classifier on
-            Google Dynamic World labels, and runs it over your area on Google Earth Engine. This page documents each
+            GeoClass combines Sentinel-2 optical reflectance with Sentinel-1 radar backscatter, trains a classifier
+            where Google Dynamic World and ESA WorldCover agree, and runs it over your area on Google Earth Engine. This page documents each
             step, the band math behind every index, and the REST API.
           </p>
 
@@ -229,9 +229,20 @@ for class_name, metrics in data["statistics"].items():
                   <span>Supervised Machine Learning Training &amp; Inference</span>
                 </div>
                 <p className="text-[14px] text-[#535E57] leading-[1.6]">
-                  Ground truth pixels are sampled stratified across 9 Land Use / Land Cover classes using Dynamic World modal predictions. A Random Forest ensemble of decision trees is trained on the fly on Earth Engine, classifying every pixel within the AOI at 10-meter spatial resolution.
+                  Training pixels are drawn evenly from each land cover class, from places where Google Dynamic World and ESA WorldCover 2021 give the same answer. A class they never agree on keeps up to 20 of Dynamic World&apos;s surest pixels. When the dates cover about a year (270 to 400 days), Google&apos;s Satellite Embedding for that year is added to the bands and indices. A Random Forest is then trained on Earth Engine and labels every pixel in the area, at 10 m for areas up to 10,000 ha and coarser above that.
                 </p>
               </div>
+            </div>
+
+            <div className="mt-10">
+              <h3 className="text-lg font-semibold text-[#16201B] mb-3">How accurate is it?</h3>
+              <p className="text-[14px] text-[#535E57] leading-[1.6]">
+                We checked the method against 299 places labelled by people, using GLanCE reference points and the European
+                LUCAS ground survey. It gave the right class at about 60% of them (60% in Africa, 52% in Europe). Counting
+                grass, shrub, crops and wetland as one group, it was right at 78%. Built-up land, trees and crops are the most
+                reliable; grass, shrub and wetland are often confused. These tests used full years, 2018 and 2019, and areas
+                of about 4 by 4 km. Treat hectare figures as estimates and check important places against imagery.
+              </p>
             </div>
 
             {/* Harmonized 9-Class LULC Taxonomy */}
@@ -742,6 +753,20 @@ for class_name, metrics in data["statistics"].items():
                   title: "Dynamic World, Near real-time global 10 m land use land cover mapping.",
                   journal: "Scientific Data, 9(1), 251.",
                   doi: "https://doi.org/10.1038/s41597-022-01307-4"
+                },
+                {
+                  author: "Zanaga, D., Van De Kerchove, R., Daems, D., et al.",
+                  year: "2022",
+                  title: "ESA WorldCover 10 m 2021 v200.",
+                  journal: "Zenodo.",
+                  doi: "https://doi.org/10.5281/zenodo.7254221"
+                },
+                {
+                  author: "Stanimirova, R., Tarrio, K., Turlej, K., et al.",
+                  year: "2023",
+                  title: "A global land cover training dataset from 1984 to 2020.",
+                  journal: "Scientific Data, 10, 879.",
+                  doi: "https://doi.org/10.1038/s41597-023-02798-5"
                 },
                 {
                   author: "Kennedy, R. E., Yang, Z., & Cohen, W. B.",

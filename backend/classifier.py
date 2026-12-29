@@ -187,7 +187,8 @@ def _aoi_area_ha(aoi: ee.Geometry) -> float:
         return 0.0
 
 
-def _build_features(composite: ee.Image, sensor: str, texture: bool, sar_composite: Optional[ee.Image]) -> ee.Image:
+def _build_features(composite: ee.Image, sensor: str, texture: bool, sar_composite: Optional[ee.Image],
+                    embeddings: Optional[ee.Image] = None) -> ee.Image:
     """Bands and indices the classifier learns from. `texture` adds neighbourhood features."""
     if sensor == "landsat":
         bands = ['SR_B2', 'SR_B3', 'SR_B4', 'SR_B5', 'SR_B6', 'SR_B7']
@@ -212,7 +213,43 @@ def _build_features(composite: ee.Image, sensor: str, texture: bool, sar_composi
 
     if sar_composite is not None:
         features = features.addBands(sar_composite.select(['VV', 'VH', 'VV_VH_ratio']))
+    if embeddings is not None:
+        features = features.addBands(embeddings)
     return features
+
+
+# A class the two maps never agree on keeps this many of Dynamic World's surest pixels,
+# so it can still appear on the map.
+MIN_AGREED = 20
+
+
+def _automatic_samples(features: ee.Image, labels: ee.Image, second_opinion: Optional[ee.Image], certainty: Optional[ee.Image],
+                       aoi: ee.Geometry, per_class: int, scale: int) -> ee.FeatureCollection:
+    """
+    Training pixels labelled by Dynamic World, equally many per class. Its labels are often
+    wrong, so with a `second_opinion` map only pixels where both agree are used.
+    """
+    label = labels.select('label').toInt()
+    region = dict(region=aoi, scale=scale, projection='EPSG:4326', geometries=True, tileScale=2)
+    if second_opinion is None:
+        return features.addBands(label).stratifiedSample(numPoints=per_class, classBand='label', **region)
+
+    # Strata 0-8 are agreed pixels; 10-18 are the same classes where only Dynamic World says so
+    stratum = label.add(second_opinion.unmask(-1).neq(label).multiply(10)).toInt().rename('stratum')
+    ids = list(LULC_CLASSES)
+    drawn = features.addBands([label, certainty.rename('certainty'), stratum]).stratifiedSample(
+        numPoints=per_class, classBand='stratum', classValues=ids + [i + 10 for i in ids],
+        classPoints=[per_class] * len(ids) + [min(per_class, 60)] * len(ids), **region)
+    agreed = drawn.filter(ee.Filter.lt('stratum', 10))
+
+    def surest(class_id: int) -> ee.FeatureCollection:
+        enough = agreed.filter(ee.Filter.eq('label', class_id)).size().gte(MIN_AGREED)
+        rest = drawn.filter(ee.Filter.eq('stratum', class_id + 10)).sort('certainty', False)
+        return ee.FeatureCollection(ee.Algorithms.If(enough, ee.FeatureCollection([]), rest.limit(MIN_AGREED)))
+
+    for class_id in ids:
+        agreed = agreed.merge(surest(class_id))
+    return agreed
 
 
 def clean_corrections(corrections: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
@@ -347,19 +384,19 @@ def _run_classification(
     corrections: Optional[List[Dict[str, Any]]],
     texture: bool,
     with_stats: bool = True,
+    second_opinion: Optional[ee.Image] = None,
+    certainty: Optional[ee.Image] = None,
+    embeddings: Optional[ee.Image] = None,
 ) -> Tuple[ee.Image, Dict[str, Any]]:
     corrections = clean_corrections(corrections)
     scale = choose_scale(_aoi_area_ha(aoi), sensor)
-    features = _build_features(composite, sensor, texture, sar_composite)
+    features = _build_features(composite, sensor, texture, sar_composite, embeddings)
 
-    # Training samples: the user's own, or a balanced draw from Dynamic World's labels
+    # Training samples: the user's own, or a balanced draw from the reference maps
     samples, custom_count = _custom_samples(features, custom_training_geojson, scale)
-    source = "custom_field_samples" if samples is not None else "dynamic_world_stratified"
+    source = "custom_field_samples" if samples is not None else "agreed_maps" if second_opinion is not None else "dynamic_world_stratified"
     if samples is None:
-        samples = features.addBands(label_composite.select('label').toInt()).stratifiedSample(
-            numPoints=sample_points, classBand='label', region=aoi, scale=scale,
-            projection='EPSG:4326', geometries=True, tileScale=2,
-        )
+        samples = _automatic_samples(features, label_composite, second_opinion, certainty, aoi, sample_points, scale)
 
     # A fifth of the samples is kept aside to test the model on pixels it has not seen.
     split = samples.randomColumn('split', 7)
@@ -457,11 +494,15 @@ def train_and_classify_gee(
     custom_training_geojson: Optional[Dict[str, Any]] = None,
     corrections: Optional[List[Dict[str, Any]]] = None,
     with_stats: bool = True,
+    second_opinion: Optional[ee.Image] = None,
+    certainty: Optional[ee.Image] = None,
+    embeddings: Optional[ee.Image] = None,
 ) -> Tuple[ee.Image, Dict[str, Any]]:
     """Random Forest on spectral bands and indices, trained inside the area."""
     return _run_classification(
         s2_composite, label_composite, aoi, num_trees, sample_points, sar_composite, sensor,
         custom_training_geojson, corrections, texture=False, with_stats=with_stats,
+        second_opinion=second_opinion, certainty=certainty, embeddings=embeddings,
     )
 
 
@@ -476,6 +517,9 @@ def train_and_classify_deep_learning_gee(
     custom_training_geojson: Optional[Dict[str, Any]] = None,
     corrections: Optional[List[Dict[str, Any]]] = None,
     with_stats: bool = True,
+    second_opinion: Optional[ee.Image] = None,
+    certainty: Optional[ee.Image] = None,
+    embeddings: Optional[ee.Image] = None,
 ) -> Tuple[ee.Image, Dict[str, Any]]:
     """
     Random Forest with neighbourhood texture features and a majority filter. The name is
@@ -484,6 +528,7 @@ def train_and_classify_deep_learning_gee(
     return _run_classification(
         s2_composite, label_composite, aoi, num_trees, sample_points, sar_composite, sensor,
         custom_training_geojson, corrections, texture=True, with_stats=with_stats,
+        second_opinion=second_opinion, certainty=certainty, embeddings=embeddings,
     )
 
 
