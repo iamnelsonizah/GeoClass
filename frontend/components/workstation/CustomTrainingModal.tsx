@@ -174,7 +174,7 @@ export default function CustomTrainingModal({
           <p className="text-xs text-[#5E6963] leading-relaxed">
             Upload custom ground-truth field points or delineated polygons (GeoJSON).
             These samples will directly train the Google Earth Engine Random Forest / SVM classifiers
-            with your field-verified ground truth instead of automated Dynamic World labels.
+            with your field-verified ground truth instead of automatic labels.
           </p>
 
           {/* Upload Dropzone */}

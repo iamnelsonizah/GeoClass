@@ -144,7 +144,9 @@ export default function ResultsPanel(p: Props) {
           <p className="panel-text">
             {Math.round(p.confidence.mean)}% on average. In {Math.round(p.confidence.below_50_pct)}% of the area the winning class got under half the vote, so check those places first.
             {p.meta?.validation_accuracy != null && (
-              <> Accuracy is a separate question: on {p.meta.validation_samples ?? 'some'} sample points kept aside, the map matched the reference labels {Math.round(p.meta.validation_accuracy)}% of the time.</>
+              p.meta.training_source === 'agreed_maps'
+                ? <> On {p.meta.validation_samples ?? 'some'} test points where two published maps agree, this one matched them {Math.round(p.meta.validation_accuracy)}% of the time. Those are the easier places, so expect lower accuracy overall.</>
+                : <> On {p.meta.validation_samples ?? 'some'} of your samples kept aside, the map was right {Math.round(p.meta.validation_accuracy)}% of the time.</>
             )}
           </p>
         </section>

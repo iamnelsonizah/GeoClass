@@ -212,7 +212,8 @@ function Compare({ areas, start, end, settings, current }: Omit<React.ComponentP
           </div>
           <p className="panel-text">
             Each side is classified on its own, so part of any difference is classifier error rather than real change.
-            {accuracy.length === 2 && ` On sample points kept aside the maps matched the reference labels ${Math.round(accuracy[0])}% and ${Math.round(accuracy[1])}% of the time.`}
+            {accuracy.length === 2 && ` On test points kept aside the two maps scored ${Math.round(accuracy[0])}% and ${Math.round(accuracy[1])}%.`}
+            {a && b && !a.meta.embedding_year !== !b.meta.embedding_year && ' Only one of these periods covers about a year, so the two maps were made from slightly different data. Two periods of the same length compare better.'}
             {' '}Trust large shifts over small ones, and compare the same season.
           </p>
           {sameArea && (

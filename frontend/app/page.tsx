@@ -368,7 +368,7 @@ export default function LandingPage() {
             <Link href="/methods" className="hover:text-[#16201B]">Methods &amp; API</Link>
           </nav>
           <p className="text-[12.5px] text-[#8A938D] max-w-[360px] md:text-right">
-            Data: ESA Copernicus Sentinel-1/2, USGS Landsat 8/9, Copernicus DEM, Google Dynamic World.
+            Data: ESA Copernicus Sentinel-1/2, USGS Landsat 8/9, Copernicus DEM, Google Dynamic World and Satellite Embedding, ESA WorldCover.
           </p>
         </div>
       </footer>

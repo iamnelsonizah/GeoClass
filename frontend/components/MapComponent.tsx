@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { MapContainer, TileLayer, LayersControl, LayerGroup, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import '@/lib/tileRetry';
 import CorrectionTool from './workstation/CorrectionTool';
 import { CONFIDENCE_RAMP } from './workstation/ResultsPanel';
 import type { Correction } from './workstation/types';

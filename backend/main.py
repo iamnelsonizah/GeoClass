@@ -20,7 +20,10 @@ from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 import ee
 
-from gee_service import initialize_gee, get_s2_composite, get_s1_sar_composite, get_dynamic_world_composite, get_dynamic_world_confidence, get_map_tile_url, add_ndvi
+from gee_service import (
+    initialize_gee, get_s2_composite, get_s1_sar_composite, get_dynamic_world_composite, get_dynamic_world_confidence,
+    get_worldcover_labels, embedding_year, get_satellite_embeddings, get_map_tile_url, add_ndvi
+)
 from classifier import (
     train_and_classify_gee,
     train_and_classify_deep_learning_gee,
@@ -737,6 +740,13 @@ def build_classification(payload: ClassifyRequest, aoi: ee.Geometry, with_stats:
             seasonal_filter=payload.seasonal_filter or "all"
         )
 
+    embeddings, year = None, embedding_year(payload.start_date, payload.end_date)
+    if sensor == "sentinel_2" and year:
+        try:
+            embeddings = get_satellite_embeddings(aoi, year)
+        except Exception as e:
+            logger.warning(f"Satellite embeddings unavailable, continuing without them: {e}")
+
     train = train_and_classify_deep_learning_gee if payload.model_type == "deep_learning" else train_and_classify_gee
     classified, details = train(
         s2_composite=optical,
@@ -748,8 +758,12 @@ def build_classification(payload: ClassifyRequest, aoi: ee.Geometry, with_stats:
         sensor=sensor,
         custom_training_geojson=payload.custom_training_data,
         corrections=[c.model_dump() for c in payload.corrections or []],
-        with_stats=with_stats
+        with_stats=with_stats,
+        second_opinion=get_worldcover_labels(),
+        certainty=get_dynamic_world_confidence(aoi, payload.start_date, payload.end_date),
+        embeddings=embeddings
     )
+    details["embedding_year"] = year if embeddings is not None else None
     details["sar_fusion_active"] = sar_composite is not None
     return classified, details
 
@@ -795,6 +809,7 @@ def classify_aoi(payload: ClassifyRequest):
             "sensor_used": payload.sensor or "sentinel_2",
             "sar_fusion_active": stats.get("sar_fusion_active", False),
             "training_source": stats["training_source"],
+            "embedding_year": stats.get("embedding_year"),
             "sample_count": stats.get("sample_count"),
             "validation_accuracy": stats.get("validation_accuracy"),
             "validation_samples": stats.get("validation_samples"),

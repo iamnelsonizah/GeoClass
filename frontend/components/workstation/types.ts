@@ -18,6 +18,8 @@ export interface ResultMeta {
   model_used?: string;
   sample_count?: number;
   training_source?: string;
+  /** Year of the satellite embeddings used, or null when the period was too short for them */
+  embedding_year?: number | null;
   validation_accuracy?: number | null;
   validation_samples?: number | null;
   corrections_used?: number;

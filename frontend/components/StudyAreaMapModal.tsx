@@ -72,12 +72,16 @@ const formatDegrees = (value: number, step: number, positive: string, negative: 
   return `${Math.abs(value).toFixed(digits)}° ${value >= 0 ? positive : negative}`;
 };
 
-const loadTile = (url: string) =>
+const loadTile = (url: string, tries = 5): Promise<HTMLImageElement | null> =>
   new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    // Earth Engine refuses tiles when too many are asked for at once, so ask again
+    img.onerror = () => {
+      if (!tries || !url.includes('earthengine')) resolve(null);
+      else setTimeout(() => void loadTile(url, tries - 1).then(resolve), 700 * 1.8 ** (5 - tries) * (0.6 + Math.random() * 0.8));
+    };
     img.src = url;
   });
 
