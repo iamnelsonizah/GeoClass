@@ -1,11 +1,16 @@
+import os
+import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
+os.environ.setdefault("GEOCLASS_DB_PATH", os.path.join(tempfile.mkdtemp(), "test.db"))
+
 # Mock initialize_gee before importing main to avoid oauth2 network retries in offline test environment
 with patch("gee_service.initialize_gee", return_value=True):
     from main import app
-    from project_service import save_project, get_project, list_projects, delete_project
+    from project_service import init_projects_db, save_project, get_project, list_projects, delete_project
+    from storage import database
     from classifier import parse_custom_training_fc, CLASS_NAME_TO_ID
 
 class TestRoadmapItems(unittest.TestCase):
@@ -75,6 +80,7 @@ class TestRoadmapItems(unittest.TestCase):
 
         # 1. Create
         saved = save_project(
+            owner="me",
             title="Serengeti Conservation Sector",
             aoi_geojson=test_aoi,
             layer_state=test_layers,
@@ -91,15 +97,37 @@ class TestRoadmapItems(unittest.TestCase):
         self.assertEqual(fetched["layer_state"]["sensor"], "sentinel_2")
 
         # 3. List
-        all_prjs = list_projects(10)
+        all_prjs = list_projects("me", 10)
         self.assertTrue(any(p["id"] == pid for p in all_prjs))
 
         # 4. Delete
-        deleted = delete_project(pid)
+        self.assertFalse(delete_project("someone else", pid))
+        deleted = delete_project("me", pid)
         self.assertTrue(deleted)
         self.assertIsNone(get_project(pid))
 
+    def test_projects_from_before_owners(self):
+        """An older table gains the owner column; its rows open by link but are never listed."""
+        # Always a throwaway file: this test makes an old-style table
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for change in (patch("storage.DB_PATH", os.path.join(folder.name, "old.db")),
+                       patch.dict(os.environ, {"DATABASE_URL": ""})):
+            change.start()
+            self.addCleanup(change.stop)
+        with database() as db:
+            db.run("""CREATE TABLE projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT,
+                      aoi_geojson TEXT NOT NULL, layer_state TEXT NOT NULL, created_at TEXT NOT NULL,
+                      updated_at TEXT NOT NULL)""")
+            db.run("INSERT INTO projects VALUES ('prj_old', 'Old', '', '{}', '{}', 'x', 'x')")
+        init_projects_db()
+        init_projects_db()
+        self.assertEqual(get_project("prj_old")["title"], "Old")
+        self.assertEqual(list_projects("me"), [])
+        self.assertFalse(delete_project("me", "prj_old"))
+
     def test_projects_api_endpoints(self):
+        me, other = {"X-GeoClass-Key": "a" * 48}, {"X-GeoClass-Key": "b" * 48}
         # Test POST /api/projects
         create_payload = {
             "title": "Amazon Basin Sector A",
@@ -114,7 +142,7 @@ class TestRoadmapItems(unittest.TestCase):
                 "end_date": "2024-12-31"
             }
         }
-        res = self.client.post("/api/projects", json=create_payload)
+        res = self.client.post("/api/projects", json=create_payload, headers=me)
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertTrue(data["id"].startswith("prj_"))
@@ -130,12 +158,24 @@ class TestRoadmapItems(unittest.TestCase):
         self.assertIn("/app?project=", get_data["share_url"])
 
         # Test GET /api/projects
-        res_list = self.client.get("/api/projects")
+        res_list = self.client.get("/api/projects", headers=me)
         self.assertEqual(res_list.status_code, 200)
         self.assertTrue(any(p["id"] == project_id for p in res_list.json()))
 
+        # Nobody else can list, change or delete it, with or without a key
+        self.assertEqual(self.client.get("/api/projects").status_code, 401)
+        self.assertEqual(self.client.get("/api/projects", headers=other).json(), [])
+        self.assertNotIn("owner", get_data)
+        change = {**create_payload, "title": "Changed", "project_id": project_id}
+        self.assertEqual(self.client.post("/api/projects", json=change).status_code, 401)
+        self.assertEqual(self.client.post("/api/projects", json=change, headers=other).status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/projects/{project_id}").status_code, 401)
+        self.assertEqual(self.client.delete(f"/api/projects/{project_id}", headers=other).status_code, 404)
+        self.assertEqual(self.client.get(f"/api/projects/{project_id}").json()["title"], "Amazon Basin Sector A")
+        self.assertEqual(self.client.post("/api/projects", json=change, headers=me).json()["title"], "Changed")
+
         # Test DELETE /api/projects/{id}
-        res_del = self.client.delete(f"/api/projects/{project_id}")
+        res_del = self.client.delete(f"/api/projects/{project_id}", headers=me)
         self.assertEqual(res_del.status_code, 200)
 
         # Confirm 404 after deletion

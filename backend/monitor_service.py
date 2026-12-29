@@ -104,7 +104,7 @@ def _hash(value: str) -> str:
 
 def owner_from_key(key: Optional[str]) -> str:
     if not key or not 32 <= len(key) <= 200:
-        raise MonitorError("This browser has no monitoring key. Reload the page and try again.")
+        raise MonitorError("This browser has no key. Reload the page and try again.")
     return _hash(key)
 
 

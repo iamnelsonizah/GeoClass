@@ -18,7 +18,7 @@ interface ProjectShareModalProps {
   onLoadProject: (projectData: any) => void;
 }
 
-import { API_BASE as BACKEND_URL } from '@/lib/apiBase';
+import { api, ownerApi } from '@/lib/api';
 
 export default function ProjectShareModal({
   isOpen,
@@ -49,13 +49,9 @@ export default function ProjectShareModal({
   const fetchProjects = async () => {
     setLoadingList(true);
     try {
-      const res = await fetch(`${BACKEND_URL}/api/projects`);
-      if (res.ok) {
-        const data = await res.json();
-        setProjectsList(data);
-      }
+      setProjectsList(await ownerApi<SavedProjectMeta[]>('/api/projects'));
     } catch (e: any) {
-      console.warn('Could not fetch saved projects:', e);
+      setErrorMsg(`Could not load your saved projects: ${e.message}`);
     } finally {
       setLoadingList(false);
     }
@@ -72,6 +68,17 @@ export default function ProjectShareModal({
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  // Browsers can refuse the clipboard; the link stays on screen to copy by hand
+  const copyLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 4000);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const handleSaveProject = async () => {
     if (!title.trim()) {
@@ -92,32 +99,17 @@ export default function ProjectShareModal({
     };
 
     try {
-      const res = await fetch(`${BACKEND_URL}/api/projects`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim(),
-          aoi_geojson: aoiGeoJSON,
-          layer_state: layerState,
-        }),
+      const project = await ownerApi<SavedProjectMeta>('/api/projects', 'POST', {
+        title: title.trim(),
+        description: description.trim(),
+        aoi_geojson: aoiGeoJSON,
+        layer_state: layerState,
       });
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const project = await res.json();
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
       const permalink = `${origin}/app?project=${project.id}`;
       setShareUrl(permalink);
 
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(permalink);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 4000);
-      }
-
+      void copyLink(permalink);
       fetchProjects();
     } catch (err: any) {
       setErrorMsg(`Failed to save project: ${err.message}`);
@@ -128,12 +120,8 @@ export default function ProjectShareModal({
 
   const handleLoadSingle = async (projectId: string) => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/projects/${projectId}`);
-      if (res.ok) {
-        const fullProject = await res.json();
-        onLoadProject(fullProject);
-        onClose();
-      }
+      onLoadProject(await api(`/api/projects/${projectId}`));
+      onClose();
     } catch (e: any) {
       setErrorMsg(`Failed to load project: ${e.message}`);
     }
@@ -141,14 +129,10 @@ export default function ProjectShareModal({
 
   const handleDelete = async (projectId: string) => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/projects/${projectId}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        setProjectsList((prev) => prev.filter((p) => p.id !== projectId));
-      }
+      await ownerApi(`/api/projects/${projectId}`, 'DELETE');
+      setProjectsList((prev) => prev.filter((p) => p.id !== projectId));
     } catch (e: any) {
-      console.warn('Could not delete project:', e);
+      setErrorMsg(`Could not delete the project: ${e.message}`);
     }
   };
 
@@ -232,13 +216,7 @@ export default function ProjectShareModal({
                     className="w-full px-2 py-1 text-[11px] font-mono bg-white border border-[#D9DDD8] rounded text-[#16201B]"
                   />
                   <button
-                    onClick={() => {
-                      if (navigator.clipboard) {
-                        navigator.clipboard.writeText(shareUrl);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 3000);
-                      }
-                    }}
+                    onClick={() => void copyLink(shareUrl)}
                     className="px-2.5 py-1 text-xs bg-[#4C6B59] text-white rounded font-semibold shrink-0 hover:bg-[#5E6D51]"
                   >
                     Copy
@@ -259,9 +237,13 @@ export default function ProjectShareModal({
           {/* Saved projects */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-[#16201B]">
-              <span>Saved projects</span>
+              <span>Your saved projects</span>
               <span className="font-mono text-[#5E6963] text-[11px]">{projectsList.length} Saved</span>
             </div>
+
+            <p className="text-[11.5px] text-[#5E6963]">
+              Only this browser can list or delete these. Anyone you give a link to can open that project.
+            </p>
 
             {loadingList ? (
               <div className="p-4 text-center text-xs text-[#5E6963] font-mono">
@@ -281,7 +263,7 @@ export default function ProjectShareModal({
                     <div className="truncate mr-3">
                       <div className="font-bold text-[#16201B] truncate">{p.title}</div>
                       <div className="text-[11.5px] text-[#5E6963] font-mono truncate">
-                        {p.id} • {new Date(p.created_at).toLocaleDateString()}
+                        {new Date(p.created_at).toLocaleDateString()}
                       </div>
                     </div>
 
@@ -310,7 +292,7 @@ export default function ProjectShareModal({
                         className="px-1.5 py-1 text-[11px] text-[#A84E42] hover:bg-[#FBEBEA] rounded"
                         title="Delete project"
                       >
-                        🗑
+                        Delete
                       </button>
                     </div>
                   </div>
