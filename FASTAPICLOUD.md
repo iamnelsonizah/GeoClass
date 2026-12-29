@@ -35,4 +35,3 @@ To prevent HTTP 504 timeouts on heavy remote sensing workloads (multi-year LandT
 - `POST /api/jobs/submit/pdf-briefing`
 - `POST /api/jobs/submit/pixel-history`
 - `GET /api/jobs/{job_id}` (poll status & retrieve results)
-- `GET /api/jobs` (list recent tasks)

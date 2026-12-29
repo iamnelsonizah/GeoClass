@@ -1607,17 +1607,6 @@ def api_v1_landsat_composite(payload: LandsatCompositeRequest):
 # Asynchronous Background Jobs Engine (Mitigating 504 Timeouts on Cloud Hosting)
 # ---------------------------------------------------------------------------
 
-@app.get("/api/jobs", tags=["Async Jobs"])
-def list_background_jobs(limit: int = 25):
-    """
-    Lists recent asynchronous background jobs and their current execution state.
-    """
-    return {
-        "status": "success",
-        "jobs": job_manager.list_jobs(limit=limit)
-    }
-
-
 @app.get("/api/jobs/{job_id}", tags=["Async Jobs"])
 def get_background_job_status(job_id: str):
     """

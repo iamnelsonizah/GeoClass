@@ -3,7 +3,7 @@ import uuid
 import logging
 import threading
 from enum import Enum
-from typing import Dict, Any, Optional, Callable, List
+from typing import Dict, Any, Optional, Callable
 from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -70,11 +70,6 @@ class JobManager:
     def get_job(self, job_id: str) -> Optional[Job]:
         with self._lock:
             return self._jobs.get(job_id)
-
-    def list_jobs(self, limit: int = 25) -> List[Dict[str, Any]]:
-        with self._lock:
-            sorted_jobs = sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
-            return [j.to_dict() for j in sorted_jobs[:limit]]
 
     def update_job(
         self,
