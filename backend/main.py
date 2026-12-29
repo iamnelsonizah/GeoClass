@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from datetime import date
 from typing import List, Dict, Any, Optional
-from fastapi import Depends, FastAPI, Header, HTTPException, status, Response, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status, Response, Request
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -1783,42 +1783,56 @@ def submit_async_climate_analysis(payload: ClimateRequest):
 # Cloud-Saved Projects and Permalinks
 # ==============================================================================
 
+def browser_owner(x_geoclass_key: Optional[str] = Header(None)) -> str:
+    """Whose projects or monitored areas these are: the hash of a random key the visitor's browser keeps."""
+    try:
+        return monitors.owner_from_key(x_geoclass_key)
+    except MonitorError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+
+
 @app.post("/api/projects", tags=["Projects"])
-def create_or_update_project(payload: ProjectSaveRequest):
+def create_or_update_project(payload: ProjectSaveRequest, owner: str = Depends(browser_owner)):
     """
     Saves or updates a project state (AOI geometry + layer parameters).
     Returns saved project metadata along with permalink string.
     """
     try:
         saved = save_project(
+            owner=owner,
             title=payload.title,
             aoi_geojson=payload.aoi_geojson,
             layer_state=payload.layer_state,
             description=payload.description,
             project_id=payload.project_id
         )
-        saved["share_url"] = f"/app?project={saved['id']}"
-        return saved
     except Exception as e:
         logger.error(f"Failed to save project: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to save project: {e}"
+            detail="The project could not be saved. Try again."
         )
+    if not saved:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Project '{payload.project_id}' not found."
+        )
+    saved["share_url"] = f"/app?project={saved['id']}"
+    return saved
 
 
 @app.get("/api/projects", tags=["Projects"])
-def get_all_projects(limit: int = 50):
+def get_my_projects(limit: int = Query(50, ge=1, le=200), owner: str = Depends(browser_owner)):
     """
-    Returns list of saved user projects ordered by last update.
+    Returns the caller's own saved projects ordered by last update.
     """
     try:
-        return list_projects(limit=limit)
+        return list_projects(owner, limit=limit)
     except Exception as e:
         logger.error(f"Failed to list projects: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve projects: {e}"
+            detail="Saved projects could not be loaded. Try again."
         )
 
 
@@ -1838,11 +1852,11 @@ def get_single_project(project_id: str):
 
 
 @app.delete("/api/projects/{project_id}", tags=["Projects"])
-def remove_project(project_id: str):
+def remove_project(project_id: str, owner: str = Depends(browser_owner)):
     """
-    Deletes a saved project by ID.
+    Deletes one of the caller's saved projects.
     """
-    success = delete_project(project_id)
+    success = delete_project(owner, project_id)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1855,14 +1869,6 @@ def remove_project(project_id: str):
 # Monitored areas
 # ==============================================================================
 
-def monitor_owner(x_geoclass_key: Optional[str] = Header(None)) -> str:
-    """Whose monitored areas these are: the hash of a random key the visitor's browser keeps."""
-    try:
-        return monitors.owner_from_key(x_geoclass_key)
-    except MonitorError as e:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
-
-
 def monitor_call(action, *args, **kwargs):
     """Runs a monitoring action and turns its errors into readable replies."""
     try:
@@ -1874,13 +1880,13 @@ def monitor_call(action, *args, **kwargs):
 
 
 @app.get("/api/monitors", tags=["Monitoring"])
-def list_monitored_areas(owner: str = Depends(monitor_owner)):
+def list_monitored_areas(owner: str = Depends(browser_owner)):
     """The caller's monitored areas with their recent checks, newest first."""
     return {"monitors": monitors.list_monitors(owner), "email_available": monitors.email_available()}
 
 
 @app.post("/api/monitors", tags=["Monitoring"], status_code=status.HTTP_201_CREATED)
-def create_monitored_area(payload: MonitorCreateRequest, owner: str = Depends(monitor_owner)):
+def create_monitored_area(payload: MonitorCreateRequest, owner: str = Depends(browser_owner)):
     """Starts monitoring an area. The first check is due immediately."""
     return monitor_call(
         monitors.create_monitor, owner, payload.name, payload.coords,
@@ -1900,20 +1906,20 @@ def run_due_monitors(x_monitor_token: Optional[str] = Header(None)):
 
 
 @app.post("/api/monitors/{monitor_id}/run", tags=["Monitoring"])
-def run_monitored_area(monitor_id: str, owner: str = Depends(monitor_owner)):
+def run_monitored_area(monitor_id: str, owner: str = Depends(browser_owner)):
     """Checks one area now and returns it with the new result."""
     return monitor_call(monitors.run_now, owner, monitor_id)
 
 
 @app.post("/api/monitors/{monitor_id}/seen", tags=["Monitoring"])
-def mark_monitored_area_seen(monitor_id: str, owner: str = Depends(monitor_owner)):
+def mark_monitored_area_seen(monitor_id: str, owner: str = Depends(browser_owner)):
     """Marks this area's alerts as read."""
     monitor_call(monitors.mark_seen, owner, monitor_id)
     return {"status": "success"}
 
 
 @app.delete("/api/monitors/{monitor_id}", tags=["Monitoring"])
-def delete_monitored_area(monitor_id: str, owner: str = Depends(monitor_owner)):
+def delete_monitored_area(monitor_id: str, owner: str = Depends(browser_owner)):
     """Stops monitoring an area and removes its history."""
     monitor_call(monitors.delete_monitor, owner, monitor_id)
     return {"status": "success"}

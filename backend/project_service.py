@@ -3,6 +3,9 @@ Cloud-Saved Projects and Permalinks Service.
 Supports persistent project storage using SQLite (default) or PostgreSQL (if DATABASE_URL is configured).
 Allows researchers and geospatial analysts to save their active AOIs, layer states, and time windows,
 and generate shareable permalinks.
+
+Listing, changing and deleting need the owner: the hash of a random key kept in the visitor's
+browser, as for monitored areas. Opening one project needs only its ID, which is its share link.
 """
 
 import json
@@ -11,7 +14,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
-from storage import database
+from storage import database, using_postgres
 
 logger = logging.getLogger("geoclass")
 
@@ -27,9 +30,17 @@ def init_projects_db():
                     aoi_geojson TEXT NOT NULL,
                     layer_state TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    owner TEXT
                 )
             """)
+            # Tables made before projects had owners. Old rows keep no owner: their links still
+            # open, but nobody can list, change or delete them.
+            if using_postgres():
+                db.run("ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner TEXT")
+            elif "owner" not in [c["name"] for c in db.rows("PRAGMA table_info(projects)")]:
+                db.run("ALTER TABLE projects ADD COLUMN owner TEXT")
+            db.run("CREATE INDEX IF NOT EXISTS projects_by_owner ON projects (owner)")
             logger.info("Projects database initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize projects database: {e}")
@@ -38,44 +49,37 @@ def init_projects_db():
 init_projects_db()
 
 def save_project(
+    owner: str,
     title: str,
     aoi_geojson: Dict[str, Any],
     layer_state: Dict[str, Any],
     description: Optional[str] = None,
     project_id: Optional[str] = None
-) -> Dict[str, Any]:
+) -> Optional[Dict[str, Any]]:
     """
-    Saves or updates a project record in the persistent database.
-    Returns the project metadata and unique ID.
+    Saves a new project, or updates the owner's existing one when project_id is given.
+    Returns None if that project doesn't exist or belongs to someone else.
     """
     init_projects_db()
     now_iso = datetime.now(timezone.utc).isoformat()
-    pid = project_id or f"prj_{uuid.uuid4().hex[:12]}"
-
-    aoi_str = json.dumps(aoi_geojson)
-    layer_str = json.dumps(layer_state)
+    content = (title, description or "", json.dumps(aoi_geojson), json.dumps(layer_state), now_iso)
+    # The ID is what lets someone open a shared project, so it has to be unguessable
+    pid = project_id or f"prj_{uuid.uuid4().hex}"
 
     with database() as db:
-        db.run("""
-            INSERT INTO projects (id, title, description, aoi_geojson, layer_state, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                title=excluded.title,
-                description=excluded.description,
-                aoi_geojson=excluded.aoi_geojson,
-                layer_state=excluded.layer_state,
-                updated_at=excluded.updated_at
-        """, (pid, title, description or "", aoi_str, layer_str, now_iso, now_iso))
+        if project_id:
+            if not db.run(
+                """UPDATE projects SET title = ?, description = ?, aoi_geojson = ?, layer_state = ?, updated_at = ?
+                   WHERE id = ? AND owner = ?""", (*content, pid, owner)
+            ):
+                return None
+        else:
+            db.run(
+                """INSERT INTO projects (title, description, aoi_geojson, layer_state, updated_at, id, owner, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", (*content, pid, owner, now_iso)
+            )
 
-    return {
-        "id": pid,
-        "title": title,
-        "description": description or "",
-        "aoi_geojson": aoi_geojson,
-        "layer_state": layer_state,
-        "created_at": now_iso,
-        "updated_at": now_iso
-    }
+    return get_project(pid)
 
 def get_project(project_id: str) -> Optional[Dict[str, Any]]:
     """Retrieves a single project by ID."""
@@ -94,12 +98,13 @@ def get_project(project_id: str) -> Optional[Dict[str, Any]]:
             "updated_at": row["updated_at"]
         }
 
-def list_projects(limit: int = 50) -> List[Dict[str, Any]]:
-    """Lists saved projects ordered by most recent."""
+def list_projects(owner: str, limit: int = 50) -> List[Dict[str, Any]]:
+    """Lists the owner's saved projects ordered by most recent."""
     with database() as db:
         rows = db.rows(
-            "SELECT id, title, description, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT ?",
-            (limit,)
+            """SELECT id, title, description, created_at, updated_at FROM projects
+               WHERE owner = ? ORDER BY updated_at DESC LIMIT ?""",
+            (owner, limit)
         )
         return [
             {
@@ -112,7 +117,7 @@ def list_projects(limit: int = 50) -> List[Dict[str, Any]]:
             for row in rows
         ]
 
-def delete_project(project_id: str) -> bool:
-    """Deletes a project by ID."""
+def delete_project(owner: str, project_id: str) -> bool:
+    """Deletes one of the owner's projects."""
     with database() as db:
-        return db.run("DELETE FROM projects WHERE id = ?", (project_id,)) > 0
+        return db.run("DELETE FROM projects WHERE id = ? AND owner = ?", (project_id, owner)) > 0

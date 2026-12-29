@@ -18,3 +18,25 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   }
   return data as T;
 }
+
+const KEY = 'geoclass_monitor_key';
+
+/** There are no accounts, so a random key kept in this browser ties monitored areas and saved projects to their owner. */
+export function browserKey(create: boolean): string | null {
+  try {
+    const found = localStorage.getItem(KEY);
+    if (found || !create) return found;
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(KEY, key);
+    return key;
+  } catch {
+    return null;
+  }
+}
+
+/** A request for things that belong to this browser. */
+export async function ownerApi<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const key = browserKey(true);
+  if (!key) throw new Error('This browser is blocking storage, which GeoClass needs to know which saved work is yours.');
+  return api<T>(path, { method, body, headers: { 'X-GeoClass-Key': key } });
+}
