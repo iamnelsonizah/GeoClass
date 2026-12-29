@@ -558,6 +558,30 @@ class PDFBriefingRequest(BaseModel):
     cloud_mask_type: Optional[str] = Field("both")
     seasonal_filter: Optional[str] = Field("all")
     location_name: Optional[str] = Field(None)
+    sensor_label: Optional[str] = Field(None, max_length=80)
+    model_label: Optional[str] = Field(None, max_length=80)
+    scale_m: Optional[int] = Field(None)
+    confidence_mean: Optional[float] = Field(None)
+
+
+def make_briefing(payload: PDFBriefingRequest) -> bytes:
+    return generate_executive_pdf(
+        coords=payload.coords,
+        statistics=payload.statistics,
+        total_area_ha=payload.total_area_ha,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        cloud_cover=payload.cloud_cover if payload.cloud_cover is not None else 20.0,
+        model_type=payload.model_type or "random_forest",
+        cloud_mask_type=payload.cloud_mask_type or "both",
+        seasonal_filter=payload.seasonal_filter or "all",
+        location_name=payload.location_name,
+        sensor_label=payload.sensor_label,
+        model_label=payload.model_label,
+        scale_m=payload.scale_m,
+        confidence_mean=payload.confidence_mean
+    )
+
 
 def coords_to_ee_geometry(coords: List[List[float]]) -> ee.Geometry:
     """
@@ -1383,18 +1407,7 @@ def export_pdf_briefing(payload: PDFBriefingRequest):
     and automated ecological risk bullets.
     """
     try:
-        pdf_bytes = generate_executive_pdf(
-            coords=payload.coords,
-            statistics=payload.statistics,
-            total_area_ha=payload.total_area_ha,
-            start_date=payload.start_date,
-            end_date=payload.end_date,
-            cloud_cover=payload.cloud_cover or 20.0,
-            model_type=payload.model_type or "random_forest",
-            cloud_mask_type=payload.cloud_mask_type or "both",
-            seasonal_filter=payload.seasonal_filter or "all",
-            location_name=payload.location_name
-        )
+        pdf_bytes = make_briefing(payload)
         filename = f"GeoClass_Executive_Briefing_{date.today().isoformat()}.pdf"
         return Response(
             content=pdf_bytes,
@@ -1671,18 +1684,7 @@ def submit_async_pdf_briefing(payload: PDFBriefingRequest):
     Returns immediately with a job_id. When completed, result holds base64-encoded PDF.
     """
     def generate_pdf_base64():
-        pdf_bytes = generate_executive_pdf(
-            coords=payload.coords,
-            statistics=payload.statistics,
-            total_area_ha=payload.total_area_ha,
-            start_date=payload.start_date,
-            end_date=payload.end_date,
-            cloud_cover=payload.cloud_cover or 20.0,
-            model_type=payload.model_type or "random_forest",
-            cloud_mask_type=payload.cloud_mask_type or "both",
-            seasonal_filter=payload.seasonal_filter or "all",
-            location_name=payload.location_name
-        )
+        pdf_bytes = make_briefing(payload)
         return {
             "pdf_base64": base64.b64encode(pdf_bytes).decode("ascii"),
             "filename": f"GeoClass_Executive_Briefing_{date.today().isoformat()}.pdf"
