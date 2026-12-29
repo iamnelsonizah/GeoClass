@@ -42,6 +42,8 @@ import { MAX_AOI_HA, calculateAOIArea, createBoundingBoxAOI, getLocationZoom } f
 
 const SESSION_KEY = 'geoclass_active_session_state';
 const TOUR_KEY = 'geoclass_tour_done';
+const SENSOR_LABELS = { sentinel_2: 'Sentinel-2', landsat: 'Landsat 8/9' };
+
 const MODEL_LABELS = {
   deep_learning: 'Random forest with texture',
   random_forest: 'Random forest',
@@ -271,7 +273,7 @@ export default function Home() {
 
   const dateProblem = !startDate || !endDate || startDate >= endDate ? 'The end date has to come after the start date.' : null;
   const overLimit = aoiAreaHa !== null && aoiAreaHa > MAX_AOI_HA;
-  const sensorLabel = selectedSensor === 'landsat' ? 'Landsat 8/9' : 'Sentinel-2';
+  const sensorLabel = SENSOR_LABELS[selectedSensor];
 
   /** Everything sent with a classification except its area and dates */
   const classifierSettings = useMemo(() => ({
@@ -286,6 +288,22 @@ export default function Home() {
     custom_training_data: customTrainingData || undefined,
   }), [cloudCover, numTrees, samplePoints, modelType, cloudMaskType, maskShadows, useSarFusion, selectedSensor, customTrainingData]);
   const settingsKey = JSON.stringify([startDate, endDate, classifierSettings]);
+
+  /**
+   * The dates and settings behind the result on screen. The form can change after a run, so anything
+   * that describes or exports the result uses these. Without a result, they are the form's own.
+   */
+  const made = useMemo(() => {
+    const [start, end, settings] = (statistics && resultSettings
+      ? JSON.parse(resultSettings)
+      : [startDate, endDate, classifierSettings]) as [string, string, typeof classifierSettings];
+    return {
+      start, end, settings,
+      period: `${start} to ${end}`,
+      sensorLabel: SENSOR_LABELS[settings.sensor],
+      modelLabel: MODEL_LABELS[settings.model_type],
+    };
+  }, [statistics, resultSettings, startDate, endDate, classifierSettings]);
 
   // Read URL query parameters on mount to restore analysis state
   useEffect(() => {
@@ -1181,19 +1199,19 @@ export default function Home() {
     if (downloadFormat === 'ipynb') {
       try {
         const notebookJson = generateJupyterNotebook({
-          title: selectedLocation?.label ? `Study Area: ${selectedLocation.label.split(',')[0]}` : `GeoClass Analysis ${startDate}`,
+          title: selectedLocation?.label ? `Study Area: ${selectedLocation.label.split(',')[0]}` : `GeoClass Analysis ${made.start}`,
           coords,
           aoiAreaHa,
-          startDate,
-          endDate,
-          cloudCover,
-          selectedSensor,
+          startDate: made.start,
+          endDate: made.end,
+          cloudCover: made.settings.cloud_cover,
+          selectedSensor: made.settings.sensor,
           statistics,
           mapCenter,
           mapZoom
         });
         const blob = new Blob([notebookJson], { type: 'application/x-ipynb+json' });
-        const filename = `geoclass-study-area-${startDate}-to-${endDate}.ipynb`;
+        const filename = `geoclass-study-area-${made.start}-to-${made.end}.ipynb`;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1216,7 +1234,7 @@ export default function Home() {
       const response = await fetch(`${API_BASE}/api/gee/download-url`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...classifierSettings, coords, start_date: startDate, end_date: endDate, corrections: corrections.length ? corrections : undefined, export_format: downloadFormat })
+        body: JSON.stringify({ ...made.settings, coords, start_date: made.start, end_date: made.end, corrections: corrections.length ? corrections : undefined, export_format: downloadFormat })
       });
 
       if (!response.ok) {
@@ -1228,7 +1246,7 @@ export default function Home() {
 
       if (downloadFormat === 'geojson') {
         const blob = new Blob([JSON.stringify(data.geojson_data, null, 2)], { type: 'application/geo+json' });
-        const filename = `geoclass-aoi-${startDate}-to-${endDate}.geojson`;
+        const filename = `geoclass-aoi-${made.start}-to-${made.end}.geojson`;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1249,7 +1267,7 @@ export default function Home() {
           bytes[i] = binaryStr.charCodeAt(i);
         }
         const blob = new Blob([bytes], { type: 'application/vnd.google-earth.kmz' });
-        const filename = `geoclass-aoi-${startDate}-to-${endDate}.kmz`;
+        const filename = `geoclass-aoi-${made.start}-to-${made.end}.kmz`;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1262,7 +1280,7 @@ export default function Home() {
       } else if (downloadFormat === 'kml') {
         const kmlText = data.kml_data || "";
         const blob = new Blob([kmlText], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8' });
-        const filename = `geoclass-aoi-${startDate}-to-${endDate}.kml`;
+        const filename = `geoclass-aoi-${made.start}-to-${made.end}.kml`;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1277,7 +1295,7 @@ export default function Home() {
         a.href = data.download_url;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
-        a.download = `geoclass-${downloadFormat === 'png' ? 'map' : 'classification'}-${startDate}.${downloadFormat === 'png' ? 'png' : 'tif'}`;
+        a.download = `geoclass-${downloadFormat === 'png' ? 'map' : 'classification'}-${made.start}.${downloadFormat === 'png' ? 'png' : 'tif'}`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1307,14 +1325,14 @@ export default function Home() {
           coords,
           statistics,
           total_area_ha: totalAreaHa || (aoiAreaHa || 0),
-          start_date: startDate,
-          end_date: endDate,
-          cloud_cover: cloudCover,
-          model_type: modelType,
-          cloud_mask_type: cloudMaskType,
+          start_date: made.start,
+          end_date: made.end,
+          cloud_cover: made.settings.cloud_cover,
+          model_type: made.settings.model_type,
+          cloud_mask_type: made.settings.cloud_mask_type,
           location_name: selectedLocation?.label || areaName,
-          sensor_label: sensorLabel,
-          model_label: MODEL_LABELS[modelType],
+          sensor_label: made.sensorLabel,
+          model_label: made.modelLabel,
           scale_m: resultMeta?.scale_m,
           confidence_mean: confidence?.mean
         })
@@ -1326,7 +1344,7 @@ export default function Home() {
       }
 
       const blob = await response.blob();
-      const filename = `GeoClass_Executive_Briefing_${startDate}_to_${endDate}.pdf`;
+      const filename = `GeoClass_Executive_Briefing_${made.start}_to_${made.end}.pdf`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1495,7 +1513,6 @@ export default function Home() {
   const hasArea = coords.length > 0;
   const busy = !!stages;
   const canSwipe = layerStack.filter((l) => l.hasUrl).length >= 2;
-  const period = `${startDate} to ${endDate}`;
   const stale = !!statistics && !!resultSettings && resultSettings !== settingsKey;
   const alertCount = (monitorStore.monitors ?? []).filter(hasUnseenAlert).length;
   const largest = statistics && Object.entries(statistics).sort((a, b) => b[1].area_ha - a[1].area_ha)[0];
@@ -1512,7 +1529,7 @@ export default function Home() {
   };
 
   const commands: Command[] = [
-    ...(hasArea ? [{ id: 'analyse', group: 'Actions' as const, label: 'Analyse this area', hint: period, keywords: 'run classify imagery', run: () => void analyse() }] : []),
+    ...(hasArea ? [{ id: 'analyse', group: 'Actions' as const, label: 'Analyse this area', hint: `${startDate} to ${endDate}`, keywords: 'run classify imagery', run: () => void analyse() }] : []),
     { id: 'compare', group: 'Actions', label: 'Compare dates or areas', keywords: 'change side by side', run: openCompare },
     { id: 'monitor', group: 'Actions', label: 'Watch for change', keywords: 'monitor alert schedule', run: () => setMonitorOpen(true) },
     ...(hasArea ? [
@@ -1878,8 +1895,8 @@ export default function Home() {
               <ResultsPanel
                 hasArea={hasArea}
                 areaHa={aoiAreaHa}
-                period={period}
-                sensorLabel={sensorLabel}
+                period={made.period}
+                sensorLabel={made.sensorLabel}
                 stages={stages}
                 statistics={statistics}
                 totalAreaHa={totalAreaHa}
@@ -1959,12 +1976,12 @@ export default function Home() {
         <ReportView
           areaName={areaName}
           coords={coords}
-          period={period}
-          sensorLabel={sensorLabel}
-          cloudCover={cloudCover}
-          modelLabel={MODEL_LABELS[modelType]}
-          numTrees={modelType === 'dynamic_world' ? null : numTrees}
-          radar={useSarFusion}
+          period={made.period}
+          sensorLabel={made.sensorLabel}
+          cloudCover={made.settings.cloud_cover}
+          modelLabel={made.modelLabel}
+          numTrees={made.settings.model_type === 'dynamic_world' ? null : made.settings.num_trees}
+          radar={made.settings.use_sar_fusion}
           processingTime={processingTime}
           imageQuality={imageQuality}
           meta={resultMeta}
@@ -2031,9 +2048,9 @@ export default function Home() {
         aoiCoords={coords}
         aoiAreaHa={aoiAreaHa}
         mapCenter={mapCenter}
-        startDate={startDate}
-        endDate={endDate}
-        sensorLabel={sensorLabel}
+        startDate={made.start}
+        endDate={made.end}
+        sensorLabel={made.sensorLabel}
         statistics={statistics || undefined}
         classifiedUrl={tileUrls.classified}
       />
