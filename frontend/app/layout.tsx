@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Inter_Tight, IBM_Plex_Mono, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/AuthContext";
+import { DEPLOY_RELOAD_SCRIPT } from "@/lib/deployReload";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -80,6 +81,9 @@ export default function RootLayout({
       className={`h-full antialiased ${inter.variable} ${interTight.variable} ${spaceGrotesk.variable} ${ibmPlexMono.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: DEPLOY_RELOAD_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col font-sans bg-[#0D1316] text-[#FFFFFF]" suppressHydrationWarning>
         <AuthProvider>
           {children}

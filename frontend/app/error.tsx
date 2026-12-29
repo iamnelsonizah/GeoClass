@@ -1,7 +1,8 @@
 'use client'; // Error boundaries must be Client Components
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { isMissingFileError } from '@/lib/deployReload';
 
 /** Shown instead of a blank screen if any page crashes while rendering. */
 export default function ErrorPage({
@@ -11,9 +12,22 @@ export default function ErrorPage({
   error: Error & { digest?: string };
   unstable_retry: () => void;
 }) {
+  // Safe to call twice: a reload that is already on its way isn't started again
+  const [updating] = useState(
+    () => typeof window !== 'undefined' && isMissingFileError(error) && !!window.__reloadForDeploy?.(),
+  );
+
   useEffect(() => {
     console.error('GeoClass crashed:', error);
   }, [error]);
+
+  if (updating) {
+    return (
+      <main className="min-h-screen w-full grid place-items-center bg-[#FFFFFF] text-[#535E57] px-5">
+        <p role="status" className="text-[16px]">Loading the latest version of GeoClass…</p>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen w-full grid place-items-center bg-[#FFFFFF] text-[#16201B] px-5">
