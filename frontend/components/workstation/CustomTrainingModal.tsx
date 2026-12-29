@@ -148,31 +148,30 @@ export default function CustomTrainingModal({
 
   return (
     <div 
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl bg-[#FAF9F5] border border-[#D8D5CA] rounded-md shadow-2xl overflow-hidden flex flex-col font-sans relative z-10 animate-in fade-in zoom-in-95 duration-150">
+      <div className="w-full max-w-xl bg-[#FFFFFF] border border-[#D9DDD8] rounded-md shadow-lg overflow-hidden flex flex-col font-sans relative z-10 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="px-5 py-3.5 bg-[#F4F1E8] border-b border-[#D8D5CA] flex items-center justify-between">
+        <div className="px-5 py-3.5 bg-[#F4F5F3] border-b border-[#D9DDD8] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#D9622B]" />
-            <h3 className="text-sm font-bold uppercase tracking-wider text-[#1A1D23]">
+            <h3 className="text-sm font-bold text-[#16201B]">
               User Custom Training Ground-Truth
             </h3>
           </div>
           <button
             onClick={onClose}
-            className="text-[#69706A] hover:text-[#1A1D23] font-mono text-sm px-1.5 py-0.5 rounded hover:bg-[#E9E6DC]"
+            className="text-[#5E6963] hover:text-[#16201B] font-mono text-sm px-1.5 py-0.5 rounded hover:bg-[#E9ECE8]"
           >
-            ✕
+            ×
           </button>
         </div>
 
         {/* Body */}
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-          <p className="text-xs text-[#69706A] leading-relaxed">
+          <p className="text-xs text-[#5E6963] leading-relaxed">
             Upload custom ground-truth field points or delineated polygons (GeoJSON).
             These samples will directly train the Google Earth Engine Random Forest / SVM classifiers
             with your field-verified ground truth instead of automated Dynamic World labels.
@@ -188,8 +187,8 @@ export default function CustomTrainingModal({
             onDrop={handleDrop}
             className={`border-2 border-dashed rounded p-5 text-center transition-colors cursor-pointer ${
               isDragging
-                ? 'border-[#D9622B] bg-[#F3DFD3]/50'
-                : 'border-[#D8D5CA] bg-[#FAF9F5] hover:bg-[#F4F1E8]'
+                ? 'border-[#1E5A43] bg-[#E3EEE8]/50'
+                : 'border-[#D9DDD8] bg-[#FFFFFF] hover:bg-[#F4F5F3]'
             }`}
           >
             <input
@@ -200,10 +199,10 @@ export default function CustomTrainingModal({
               id="custom-training-input"
             />
             <label htmlFor="custom-training-input" className="cursor-pointer block space-y-1">
-              <div className="text-xs font-semibold text-[#1A1D23]">
-                Drop .geojson / .json file here, or <span className="text-[#D9622B] underline">browse</span>
+              <div className="text-xs font-semibold text-[#16201B]">
+                Drop .geojson / .json file here, or <span className="text-[#1E5A43] underline">browse</span>
               </div>
-              <div className="text-[11px] text-[#8A908A]">
+              <div className="text-[11px] text-[#5E6963]">
                 Supports Points, Polygons, and MultiPolygons with class attributes
               </div>
             </label>
@@ -218,41 +217,41 @@ export default function CustomTrainingModal({
 
           {/* Summary Preview */}
           {summary && (
-            <div className="bg-[#F4F1E8] border border-[#D8D5CA] rounded p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#1A1D23] border-b border-[#D8D5CA] pb-2">
+            <div className="bg-[#F4F5F3] border border-[#D9DDD8] rounded p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#16201B] border-b border-[#D9DDD8] pb-2">
                 <span>Dataset Overview {fileName && `(${fileName})`}</span>
-                <span className="font-mono text-[#D9622B] font-bold">{summary.total} Total Samples</span>
+                <span className="font-mono text-[#1E5A43] font-bold">{summary.total} Total Samples</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                <div className="bg-[#FAF9F5] p-2 rounded border border-[#D8D5CA]">
-                  <span className="text-[#69706A] block text-[10px] uppercase">Point Observations</span>
-                  <span className="text-[#1A1D23] font-bold text-sm">{summary.points}</span>
+                <div className="bg-[#FFFFFF] p-2 rounded border border-[#D9DDD8]">
+                  <span className="text-[#5E6963] block text-[11.5px]">Points</span>
+                  <span className="text-[#16201B] font-bold text-sm">{summary.points}</span>
                 </div>
-                <div className="bg-[#FAF9F5] p-2 rounded border border-[#D8D5CA]">
-                  <span className="text-[#69706A] block text-[10px] uppercase">Field Polygons</span>
-                  <span className="text-[#1A1D23] font-bold text-sm">{summary.polygons}</span>
+                <div className="bg-[#FFFFFF] p-2 rounded border border-[#D9DDD8]">
+                  <span className="text-[#5E6963] block text-[11.5px]">Polygons</span>
+                  <span className="text-[#16201B] font-bold text-sm">{summary.polygons}</span>
                 </div>
               </div>
 
               <div className="space-y-1.5 pt-1">
-                <div className="text-[10.5px] uppercase font-bold text-[#69706A] tracking-wider">
+                <div className="text-[11.5px] font-bold text-[#5E6963]">
                   Class Composition:
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {Object.entries(summary.classCounts).map(([cls, count]) => (
                     <div
                       key={cls}
-                      className="flex items-center justify-between p-1.5 bg-[#FAF9F5] border border-[#D8D5CA] rounded text-xs"
+                      className="flex items-center justify-between p-1.5 bg-[#FFFFFF] border border-[#D9DDD8] rounded text-xs"
                     >
                       <div className="flex items-center gap-1.5 truncate">
                         <span
                           className="w-2.5 h-2.5 rounded-xs shrink-0"
                           style={{ backgroundColor: LULC_COLORS[cls] || '#8CA0AA' }}
                         />
-                        <span className="truncate text-[#1A1D23] font-medium">{cls}</span>
+                        <span className="truncate text-[#16201B] font-medium">{cls}</span>
                       </div>
-                      <span className="font-mono font-bold text-[#69706A] ml-1">{count}</span>
+                      <span className="font-mono font-bold text-[#5E6963] ml-1">{count}</span>
                     </div>
                   ))}
                 </div>
@@ -261,18 +260,18 @@ export default function CustomTrainingModal({
           )}
 
           {/* Format Guide */}
-          <div className="text-[11px] text-[#69706A] bg-[#FAF9F5] border border-[#D8D5CA] p-3 rounded space-y-1">
-            <span className="font-bold text-[#1A1D23] block">GeoJSON Schema Reference:</span>
+          <div className="text-[11px] text-[#5E6963] bg-[#FFFFFF] border border-[#D9DDD8] p-3 rounded space-y-1">
+            <span className="font-bold text-[#16201B] block">What the file needs</span>
             <p>
-              Each feature must have either a numeric <code className="bg-[#E9E6DC] px-1 rounded">label</code> (0-8)
-              or string <code className="bg-[#E9E6DC] px-1 rounded">class_name</code> (e.g. &quot;Water&quot;, &quot;Forest&quot;, &quot;Urban&quot;, &quot;Agriculture&quot;)
+              Each feature must have either a numeric <code className="bg-[#E9ECE8] px-1 rounded">label</code> (0-8)
+              or string <code className="bg-[#E9ECE8] px-1 rounded">class_name</code> (e.g. &quot;Water&quot;, &quot;Forest&quot;, &quot;Urban&quot;, &quot;Agriculture&quot;)
               in its properties.
             </p>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 bg-[#F4F1E8] border-t border-[#D8D5CA] flex items-center justify-between">
+        <div className="px-5 py-3 bg-[#F4F5F3] border-t border-[#D9DDD8] flex items-center justify-between">
           <div>
             {parsedData && (
               <button
@@ -286,7 +285,7 @@ export default function CustomTrainingModal({
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
-              className="px-3 py-1.5 text-xs text-[#69706A] hover:bg-[#E9E6DC] rounded border border-[#D8D5CA]"
+              className="px-3 py-1.5 text-xs text-[#5E6963] hover:bg-[#E9ECE8] rounded border border-[#D9DDD8]"
             >
               Cancel
             </button>
@@ -295,8 +294,8 @@ export default function CustomTrainingModal({
               disabled={!parsedData}
               className={`px-4 py-1.5 text-xs font-semibold rounded transition-colors ${
                 parsedData
-                  ? 'bg-[#D9622B] text-white hover:bg-[#B84E1C]'
-                  : 'bg-[#D8D5CA] text-[#8A908A] cursor-not-allowed'
+                  ? 'bg-[#1E5A43] text-white hover:bg-[#174A37]'
+                  : 'bg-[#D9DDD8] text-[#5E6963] cursor-not-allowed'
               }`}
             >
               Apply Ground-Truth

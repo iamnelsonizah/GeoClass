@@ -19,6 +19,9 @@ SAMPLE_AOI = [
     [-122.245, 37.825],
 ]
 
+# Open Buildings covers Africa but not the United States
+LOKOJA = [[6.74, 7.79], [6.75, 7.79], [6.75, 7.80], [6.74, 7.80], [6.74, 7.79]]
+
 def test_polygon_geometry_utilities():
     square = [
         [0.0, 0.0],
@@ -50,7 +53,7 @@ def test_sam_smart_select():
 
 def test_extract_and_regularize_buildings():
     result = extract_and_regularize_buildings(
-        aoi_coords=SAMPLE_AOI,
+        aoi_coords=LOKOJA,
         regularize=True,
         min_building_area_m2=30.0
     )
@@ -59,7 +62,7 @@ def test_extract_and_regularize_buildings():
     assert result["summary"]["building_count"] > 0
     assert result["summary"]["total_footprint_ha"] > 0
     assert result["summary"]["regularization_applied"] is True
-    assert len(result["features"]) == result["summary"]["building_count"]
+    assert len(result["features"]) == result["summary"]["drawn_count"]
 
 def test_compute_ai_quality_metrics():
     metrics = compute_ai_quality_metrics(SAMPLE_AOI, cloud_percentage=15.0)
@@ -80,7 +83,7 @@ def test_api_sam_endpoint():
 
 def test_api_building_extraction_endpoint():
     response = client.post("/api/ai/extract-buildings", json={
-        "coords": SAMPLE_AOI,
+        "coords": LOKOJA,
         "start_date": "2024-01-01",
         "end_date": "2024-12-31",
         "cloud_cover": 20.0,
@@ -142,9 +145,7 @@ def test_water_dynamics_computation():
     from ai_service import compute_water_dynamics
     res = compute_water_dynamics(SAMPLE_AOI)
     assert res["status"] == "success"
-    assert len(res["monthly_series"]) == 12
-    assert "flood_risk" in res
-    assert "drought_vulnerability" in res
+    assert len(res["quarterly_series"]) == 4
     assert res["max_water_extent_ha"] >= res["min_water_extent_ha"]
 
 def test_canopy_height_computation():
@@ -175,7 +176,7 @@ def test_api_water_dynamics_endpoint():
     })
     assert response.status_code == 200
     data = response.json()
-    assert "monthly_series" in data
+    assert "quarterly_series" in data
 
 def test_api_canopy_height_endpoint():
     response = client.post("/api/ai/canopy-height", json={

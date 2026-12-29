@@ -11,19 +11,7 @@ import {
   Tooltip,
   ReferenceLine
 } from 'recharts';
-import {
-  History,
-  X,
-  Download,
-  Crosshair,
-  AlertTriangle,
-  CheckCircle2,
-  TrendingUp,
-  TrendingDown,
-  Activity,
-  Layers,
-  Calendar
-} from 'lucide-react';
+import { X, Download, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { DraggableContainer } from './DraggableContainer';
 
 export interface TimelineDataPoint {
@@ -130,19 +118,16 @@ export function PixelTimelinePanel({
 
   return (
     <DraggableContainer
-      defaultPosition={{ x: 12, y: 56 }}
-      className="w-[540px] max-w-[calc(100vw-24px)] bg-[#FAF9F5] border border-[#D8D5CA] shadow-xl rounded overflow-hidden text-[#1A1D23] z-[1200] select-none"
+      defaultPosition={{ x: 14, y: 'var(--map-top)' }}
+      className="map-panel w-[540px] bg-[#FFFFFF] border border-[#D9DDD8] shadow-xl rounded text-[#16201B] z-[1200] select-none"
     >
       {/* Header / Drag handle */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#F4F1E8] border-b border-[#D8D5CA] cursor-move">
+      <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#F4F5F3] border-b border-[#D9DDD8] cursor-move">
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded bg-[#FAF9F5] flex items-center justify-center border border-[#D8D5CA]">
-            <History className="w-3.5 h-3.5 text-[#D9622B]" />
-          </div>
           <div>
-            <div className="text-xs font-semibold tracking-wide flex items-center gap-2 text-[#1A1D23]">
-              <span>Pixel Historical Timeline</span>
-              <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-[#FAF9F5] text-[#69706A] border border-[#D8D5CA] font-mono">
+            <div className="text-xs font-semibold flex items-center gap-2 text-[#16201B]">
+              <span>Pixel history</span>
+              <span className="text-[11.5px] px-1.5 py-0.5 rounded bg-[#FFFFFF] text-[#5E6963] border border-[#D9DDD8] font-mono">
                 5-Year S2 Series
               </span>
             </div>
@@ -154,14 +139,14 @@ export function PixelTimelinePanel({
             <button
               onClick={handleExportCSV}
               title="Export 5-Year Time Series as CSV"
-              className="p-1 hover:bg-[#E9E6DC] rounded text-[#69706A] hover:text-[#1A1D23] transition-colors cursor-pointer"
+              className="p-1 hover:bg-[#E9ECE8] rounded text-[#5E6963] hover:text-[#16201B] transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
           )}
           <button
             onClick={onClose}
-            className="p-1 hover:bg-[#E9E6DC] rounded text-[#69706A] hover:text-[#1A1D23] transition-colors cursor-pointer"
+            className="p-1 hover:bg-[#E9ECE8] rounded text-[#5E6963] hover:text-[#16201B] transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -172,28 +157,27 @@ export function PixelTimelinePanel({
       <div className="p-3.5 space-y-3 max-h-[calc(82vh-50px)] overflow-y-auto">
         {loading && (
           <div className="flex flex-col items-center justify-center py-12 space-y-2.5">
-            <div className="w-7 h-7 border-2 border-[#D9622B] border-t-transparent rounded-full animate-spin" />
-            <div className="text-xs font-medium text-[#1A1D23]">Extracting 5-year multi-index satellite series...</div>
-            <div className="text-[10px] text-[#69706A]">Sampling cloud-masked Sentinel-2 surface reflectance</div>
+            <div className="w-7 h-7 border-2 border-[#1E5A43] border-t-transparent rounded-full animate-spin" />
+            <div className="text-xs font-medium text-[#16201B]">Reading five years of images…</div>
+            <div className="text-[11.5px] text-[#5E6963]">This can take up to a minute</div>
           </div>
         )}
 
         {!loading && data && (
           <>
             {/* Top Coordinate & Trajectory Badge */}
-            <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-2.5 rounded flex items-center justify-between">
+            <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-2.5 rounded flex items-center justify-between">
               <div className="space-y-0.5">
-                <div className="text-[9.5px] text-[#69706A] uppercase tracking-wider font-semibold flex items-center gap-1">
-                  <Crosshair className="w-3 h-3 text-[#D9622B]" />
-                  <span>Inspected Pixel</span>
+                <div className="text-[11.5px] text-[#5E6963] font-semibold flex items-center gap-1">
+                  <span>Location</span>
                 </div>
-                <div className="text-xs font-mono font-bold text-[#1A1D23]">
+                <div className="text-xs font-mono font-bold text-[#16201B]">
                   {data.coordinates.lat.toFixed(5)}° N, {data.coordinates.lng.toFixed(5)}° E
                 </div>
               </div>
 
               <div className="text-right">
-                <div className="text-[9.5px] text-[#69706A] uppercase tracking-wider font-semibold">
+                <div className="text-[11.5px] text-[#5E6963] font-semibold">
                   5-Year Trajectory
                 </div>
                 <div
@@ -204,10 +188,6 @@ export function PixelTimelinePanel({
                     border: `1px solid ${data.trajectory.badge_color}40`,
                   }}
                 >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ backgroundColor: data.trajectory.badge_color }}
-                  />
                   <span>{data.trajectory.badge}</span>
                 </div>
               </div>
@@ -215,107 +195,104 @@ export function PixelTimelinePanel({
 
             {/* Quick KPI Stats Row */}
             <div className="grid grid-cols-3 gap-2">
-              <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-2 rounded">
-                <div className="text-[9px] text-[#69706A] uppercase tracking-wider font-semibold flex items-center gap-1">
-                  <Activity className="w-2.5 h-2.5 text-[#D9622B]" />
-                  <span>Net NDVI Δ</span>
+              <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-2 rounded">
+                <div className="text-[11.5px] text-[#5E6963] font-semibold flex items-center gap-1">
+                  <span>NDVI change</span>
                 </div>
                 <div
                   className="text-xs font-mono font-bold mt-0.5"
                   style={{
                     color:
                       data.trajectory.net_change_ndvi > 0.05
-                        ? '#6F8060'
+                        ? '#4C6B59'
                         : data.trajectory.net_change_ndvi < -0.05
                         ? '#A84E42'
-                        : '#1A1D23',
+                        : '#16201B',
                   }}
                 >
                   {data.trajectory.net_change_ndvi > 0 ? '+' : ''}
                   {data.trajectory.net_change_ndvi.toFixed(2)}
                 </div>
-                <div className="text-[8.5px] text-[#69706A]">
+                <div className="text-[8.5px] text-[#5E6963]">
                   {data.trajectory.baseline_ndvi.toFixed(2)} → {data.trajectory.latest_ndvi.toFixed(2)}
                 </div>
               </div>
 
-              <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-2 rounded">
-                <div className="text-[9px] text-[#69706A] uppercase tracking-wider font-semibold flex items-center gap-1">
-                  <AlertTriangle className="w-2.5 h-2.5 text-[#B68A3A]" />
-                  <span>Disturbances</span>
+              <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-2 rounded">
+                <div className="text-[11.5px] text-[#5E6963] font-semibold flex items-center gap-1">
+                  <AlertTriangle className="w-2.5 h-2.5 text-[#8F6A1C]" />
+                  <span>Sudden drops</span>
                 </div>
                 <div
                   className="text-xs font-mono font-bold mt-0.5"
                   style={{
-                    color: data.trajectory.disturbance_count > 0 ? '#A84E42' : '#6F8060',
+                    color: data.trajectory.disturbance_count > 0 ? '#A84E42' : '#4C6B59',
                   }}
                 >
                   {data.trajectory.disturbance_count} event
                   {data.trajectory.disturbance_count === 1 ? '' : 's'}
                 </div>
-                <div className="text-[8.5px] text-[#69706A]">Automated Anomaly Filter</div>
+                <div className="text-[8.5px] text-[#5E6963]">Found from the index values</div>
               </div>
 
-              <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-2 rounded">
-                <div className="text-[9px] text-[#69706A] uppercase tracking-wider font-semibold flex items-center gap-1">
-                  <Calendar className="w-2.5 h-2.5 text-[#D9622B]" />
-                  <span>Time Span</span>
+              <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-2 rounded">
+                <div className="text-[11.5px] text-[#5E6963] font-semibold flex items-center gap-1">
+                  <span>Period</span>
                 </div>
-                <div className="text-xs font-mono font-bold text-[#1A1D23] mt-0.5">
+                <div className="text-xs font-mono font-bold text-[#16201B] mt-0.5">
                   {data.timeframe.start_year} to {data.timeframe.end_year}
                 </div>
-                <div className="text-[8.5px] text-[#69706A]">
+                <div className="text-[8.5px] text-[#5E6963]">
                   {data.points.length} Seasonal Composites
                 </div>
               </div>
             </div>
 
             {/* Time-Series Chart Box */}
-            <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-2.5 rounded">
+            <div className="bg-[#FFFFFF] border border-[#D9DDD8] p-2.5 rounded">
               <div className="flex items-center justify-between mb-2">
-                <div className="text-[10.5px] font-semibold text-[#1A1D23] flex items-center gap-1.5">
-                  <Layers className="w-3 h-3 text-[#D9622B]" />
-                  <span>Multi-Spectral Index Time-Series</span>
+                <div className="text-[11.5px] font-semibold text-[#16201B] flex items-center gap-1.5">
+                  <span>Indices over time</span>
                 </div>
 
                 {/* Index Toggle Pills */}
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => toggleIndex('ndvi')}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold transition-all cursor-pointer ${
+                    className={`px-1.5 py-0.5 rounded text-[11.5px] font-semibold transition-all cursor-pointer ${
                       visibleIndices.ndvi
-                        ? 'bg-[#E4E9DF] text-[#6F8060] border border-[#6F8060]'
-                        : 'bg-[#E9E6DC] text-[#69706A] border border-[#D8D5CA]'
+                        ? 'bg-[#E6EFE9] text-[#4C6B59] border border-[#4C6B59]'
+                        : 'bg-[#E9ECE8] text-[#5E6963] border border-[#D9DDD8]'
                     }`}
                   >
                     NDVI
                   </button>
                   <button
                     onClick={() => toggleIndex('mndwi')}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold transition-all cursor-pointer ${
+                    className={`px-1.5 py-0.5 rounded text-[11.5px] font-semibold transition-all cursor-pointer ${
                       visibleIndices.mndwi
-                        ? 'bg-[#DDE9EB] text-[#416B73] border border-[#416B73]'
-                        : 'bg-[#E9E6DC] text-[#69706A] border border-[#D8D5CA]'
+                        ? 'bg-[#DDE9EB] text-[#33606E] border border-[#33606E]'
+                        : 'bg-[#E9ECE8] text-[#5E6963] border border-[#D9DDD8]'
                     }`}
                   >
                     MNDWI
                   </button>
                   <button
                     onClick={() => toggleIndex('nbr')}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold transition-all cursor-pointer ${
+                    className={`px-1.5 py-0.5 rounded text-[11.5px] font-semibold transition-all cursor-pointer ${
                       visibleIndices.nbr
-                        ? 'bg-[#F5EEDB] text-[#B68A3A] border border-[#B68A3A]'
-                        : 'bg-[#E9E6DC] text-[#69706A] border border-[#D8D5CA]'
+                        ? 'bg-[#F5EEDB] text-[#8F6A1C] border border-[#8F6A1C]'
+                        : 'bg-[#E9ECE8] text-[#5E6963] border border-[#D9DDD8]'
                     }`}
                   >
                     NBR
                   </button>
                   <button
                     onClick={() => toggleIndex('ndbi')}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold transition-all cursor-pointer ${
+                    className={`px-1.5 py-0.5 rounded text-[11.5px] font-semibold transition-all cursor-pointer ${
                       visibleIndices.ndbi
-                        ? 'bg-[#F3DFD3] text-[#D9622B] border border-[#D9622B]'
-                        : 'bg-[#E9E6DC] text-[#69706A] border border-[#D8D5CA]'
+                        ? 'bg-[#E3EEE8] text-[#1E5A43] border border-[#1E5A43]'
+                        : 'bg-[#E9ECE8] text-[#5E6963] border border-[#D9DDD8]'
                     }`}
                   >
                     NDBI
@@ -329,20 +306,20 @@ export function PixelTimelinePanel({
                     data={data.points}
                     margin={{ top: 8, right: 12, left: -22, bottom: 4 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E9E6DC" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E9ECE8" vertical={false} />
                     <XAxis
                       dataKey="period"
-                      stroke="#BCB8AA"
+                      stroke="#B4BBB5"
                       fontSize={9}
                       tickLine={false}
-                      tick={{ fill: '#69706A' }}
+                      tick={{ fill: '#5E6963' }}
                       interval={Math.ceil(data.points.length / 8)}
                     />
                     <YAxis
-                      stroke="#BCB8AA"
+                      stroke="#B4BBB5"
                       fontSize={9}
                       tickLine={false}
-                      tick={{ fill: '#69706A' }}
+                      tick={{ fill: '#5E6963' }}
                       domain={[-0.8, 1.0]}
                       ticks={[-0.6, -0.2, 0.2, 0.6, 1.0]}
                     />
@@ -353,41 +330,41 @@ export function PixelTimelinePanel({
                         const dist = disturbanceMap.get(pt.period);
 
                         return (
-                          <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-2.5 rounded shadow-xl text-xs space-y-1.5 max-w-[240px] text-[#1A1D23]">
-                            <div className="flex items-center justify-between border-b border-[#D8D5CA] pb-1">
-                              <span className="font-bold text-[#1A1D23] font-mono">{pt.period}</span>
-                              <span className="text-[9px] text-[#69706A]">{pt.start_date}</span>
+                          <div className="bg-[#FFFFFF] border border-[#D9DDD8] p-2.5 rounded shadow-xl text-xs space-y-1.5 max-w-[240px] text-[#16201B]">
+                            <div className="flex items-center justify-between border-b border-[#D9DDD8] pb-1">
+                              <span className="font-bold text-[#16201B] font-mono">{pt.period}</span>
+                              <span className="text-[11.5px] text-[#5E6963]">{pt.start_date}</span>
                             </div>
 
                             <div className="space-y-1">
                               {visibleIndices.ndvi && (
-                                <div className="flex justify-between items-center text-[10.5px]">
-                                  <span className="text-[#6F8060] font-medium">NDVI:</span>
-                                  <span className="font-mono font-bold text-[#1A1D23]">
+                                <div className="flex justify-between items-center text-[11.5px]">
+                                  <span className="text-[#4C6B59] font-medium">NDVI:</span>
+                                  <span className="font-mono font-bold text-[#16201B]">
                                     {pt.ndvi !== null ? pt.ndvi.toFixed(3) : 'N/A'}
                                   </span>
                                 </div>
                               )}
                               {visibleIndices.mndwi && (
-                                <div className="flex justify-between items-center text-[10.5px]">
-                                  <span className="text-[#416B73] font-medium">MNDWI:</span>
-                                  <span className="font-mono font-bold text-[#1A1D23]">
+                                <div className="flex justify-between items-center text-[11.5px]">
+                                  <span className="text-[#33606E] font-medium">MNDWI:</span>
+                                  <span className="font-mono font-bold text-[#16201B]">
                                     {pt.mndwi !== null ? pt.mndwi.toFixed(3) : 'N/A'}
                                   </span>
                                 </div>
                               )}
                               {visibleIndices.nbr && (
-                                <div className="flex justify-between items-center text-[10.5px]">
-                                  <span className="text-[#B68A3A] font-medium">NBR:</span>
-                                  <span className="font-mono font-bold text-[#1A1D23]">
+                                <div className="flex justify-between items-center text-[11.5px]">
+                                  <span className="text-[#8F6A1C] font-medium">NBR:</span>
+                                  <span className="font-mono font-bold text-[#16201B]">
                                     {pt.nbr !== null ? pt.nbr.toFixed(3) : 'N/A'}
                                   </span>
                                 </div>
                               )}
                               {visibleIndices.ndbi && (
-                                <div className="flex justify-between items-center text-[10.5px]">
-                                  <span className="text-[#D9622B] font-medium">NDBI:</span>
-                                  <span className="font-mono font-bold text-[#1A1D23]">
+                                <div className="flex justify-between items-center text-[11.5px]">
+                                  <span className="text-[#1E5A43] font-medium">NDBI:</span>
+                                  <span className="font-mono font-bold text-[#16201B]">
                                     {pt.ndbi !== null ? pt.ndbi.toFixed(3) : 'N/A'}
                                   </span>
                                 </div>
@@ -396,7 +373,7 @@ export function PixelTimelinePanel({
 
                             {dist && (
                               <div
-                                className="text-[9.5px] p-1.5 rounded mt-1.5 border"
+                                className="text-[11.5px] p-1.5 rounded mt-1.5 border"
                                 style={{
                                   backgroundColor: `${dist.badge_color}18`,
                                   borderColor: `${dist.badge_color}40`,
@@ -407,7 +384,7 @@ export function PixelTimelinePanel({
                                   <AlertTriangle className="w-3 h-3" />
                                   <span>{dist.type}</span>
                                 </div>
-                                <div className="text-[8.5px] text-[#454B46] mt-0.5">
+                                <div className="text-[8.5px] text-[#3D4741] mt-0.5">
                                   Δ: {dist.delta > 0 ? '+' : ''}{dist.delta.toFixed(2)} ({dist.severity} Impact)
                                 </div>
                               </div>
@@ -432,10 +409,10 @@ export function PixelTimelinePanel({
                       <Line
                         type="monotone"
                         dataKey="ndvi"
-                        stroke="#6F8060"
+                        stroke="#4C6B59"
                         strokeWidth={2}
-                        dot={{ r: 2.5, fill: '#6F8060' }}
-                        activeDot={{ r: 5, fill: '#6F8060' }}
+                        dot={{ r: 2.5, fill: '#4C6B59' }}
+                        activeDot={{ r: 5, fill: '#4C6B59' }}
                         name="NDVI"
                       />
                     )}
@@ -443,10 +420,10 @@ export function PixelTimelinePanel({
                       <Line
                         type="monotone"
                         dataKey="mndwi"
-                        stroke="#416B73"
+                        stroke="#33606E"
                         strokeWidth={2}
-                        dot={{ r: 2, fill: '#416B73' }}
-                        activeDot={{ r: 4, fill: '#416B73' }}
+                        dot={{ r: 2, fill: '#33606E' }}
+                        activeDot={{ r: 4, fill: '#33606E' }}
                         name="MNDWI"
                       />
                     )}
@@ -454,10 +431,10 @@ export function PixelTimelinePanel({
                       <Line
                         type="monotone"
                         dataKey="nbr"
-                        stroke="#B68A3A"
+                        stroke="#8F6A1C"
                         strokeWidth={2}
-                        dot={{ r: 2, fill: '#B68A3A' }}
-                        activeDot={{ r: 4, fill: '#B68A3A' }}
+                        dot={{ r: 2, fill: '#8F6A1C' }}
+                        activeDot={{ r: 4, fill: '#8F6A1C' }}
                         name="NBR"
                       />
                     )}
@@ -465,10 +442,10 @@ export function PixelTimelinePanel({
                       <Line
                         type="monotone"
                         dataKey="ndbi"
-                        stroke="#D9622B"
+                        stroke="#1E5A43"
                         strokeWidth={1.5}
-                        dot={{ r: 2, fill: '#D9622B', stroke: '#FAF9F5', strokeWidth: 1 }}
-                        activeDot={{ r: 4.5, fill: '#D9622B', stroke: '#FAF9F5', strokeWidth: 2 }}
+                        dot={{ r: 2, fill: '#1E5A43', stroke: '#FFFFFF', strokeWidth: 1 }}
+                        activeDot={{ r: 4.5, fill: '#1E5A43', stroke: '#FFFFFF', strokeWidth: 2 }}
                         name="NDBI (Built)"
                         connectNulls
                       />
@@ -478,36 +455,36 @@ export function PixelTimelinePanel({
               </div>
 
               {/* Chart Legend Footer */}
-              <div className="flex items-center justify-between pt-1 border-t border-[#D8D5CA] text-[9.5px]">
-                <div className="flex items-center gap-3 text-[#69706A]">
+              <div className="flex items-center justify-between pt-1 border-t border-[#D9DDD8] text-[11.5px]">
+                <div className="flex items-center gap-3 text-[#5E6963]">
                   <span className="flex items-center gap-1">
-                    <span className="w-2 h-0.5 bg-[#6F8060] inline-block" /> NDVI
+                    <span className="w-2 h-0.5 bg-[#4C6B59] inline-block" /> NDVI
                   </span>
                   <span className="flex items-center gap-1">
-                    <span className="w-2 h-0.5 bg-[#416B73] inline-block" /> NDWI
+                    <span className="w-2 h-0.5 bg-[#33606E] inline-block" /> NDWI
                   </span>
                   <span className="flex items-center gap-1">
-                    <span className="w-2 h-0.5 bg-[#B68A3A] inline-block" /> NBR
+                    <span className="w-2 h-0.5 bg-[#8F6A1C] inline-block" /> NBR
                   </span>
                   <span className="flex items-center gap-1">
-                    <span className="w-2 h-0.5 bg-[#D9622B] inline-block" /> NDBI
+                    <span className="w-2 h-0.5 bg-[#1E5A43] inline-block" /> NDBI
                   </span>
                 </div>
-                <div className="text-[#69706A] font-mono">Quarterly Composites</div>
+                <div className="text-[#5E6963] font-mono">One value per quarter</div>
               </div>
             </div>
 
             {/* Disturbance Events Feed */}
             <div className="space-y-1.5">
-              <div className="text-[10px] uppercase font-semibold text-[#69706A] tracking-wider flex items-center justify-between">
-                <span>Disturbance & Anomaly Log</span>
+              <div className="text-[11.5px] font-semibold text-[#5E6963] flex items-center justify-between">
+                <span>Sudden changes</span>
                 <span>{data.disturbances.length} Detected</span>
               </div>
 
               {data.disturbances.length === 0 ? (
-                <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-2.5 rounded flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#6F8060] shrink-0" />
-                  <div className="text-[10.5px] text-[#454B46] leading-relaxed">
+                <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-2.5 rounded flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#4C6B59] shrink-0" />
+                  <div className="text-[11.5px] text-[#3D4741] leading-relaxed">
                     No abrupt land cover disturbances detected over the 5-year observation span. Canopy and surface index variations remain within baseline seasonal equilibrium.
                   </div>
                 </div>
@@ -516,12 +493,12 @@ export function PixelTimelinePanel({
                   {data.disturbances.map((event, idx) => (
                     <div
                       key={idx}
-                      className="bg-[#F4F1E8] border border-[#D8D5CA] p-2 rounded hover:border-[#BCB8AA] transition-colors"
+                      className="bg-[#F4F5F3] border border-[#D9DDD8] p-2 rounded hover:border-[#B4BBB5] transition-colors"
                     >
                       <div className="flex items-center justify-between mb-1">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className="text-[9px] font-bold px-1.5 py-0.5 rounded font-mono"
+                            className="text-[11.5px] font-bold px-1.5 py-0.5 rounded font-mono"
                             style={{
                               backgroundColor: `${event.badge_color}18`,
                               color: event.badge_color,
@@ -530,12 +507,12 @@ export function PixelTimelinePanel({
                           >
                             {event.period}
                           </span>
-                          <span className="text-xs font-semibold text-[#202522]">
+                          <span className="text-xs font-semibold text-[#16201B]">
                             {event.type}
                           </span>
                         </div>
                         <span
-                          className="text-[9.5px] font-bold px-1.5 py-0.2 rounded"
+                          className="text-[11.5px] font-bold px-1.5 py-0.2 rounded"
                           style={{
                             color: event.badge_color,
                           }}
@@ -543,7 +520,7 @@ export function PixelTimelinePanel({
                           {event.severity} Impact
                         </span>
                       </div>
-                      <div className="text-[10px] text-[#454B46] leading-relaxed">
+                      <div className="text-[11.5px] text-[#3D4741] leading-relaxed">
                         {event.description}
                       </div>
                     </div>
@@ -553,7 +530,7 @@ export function PixelTimelinePanel({
             </div>
 
             {/* Trajectory Summary Note */}
-            <div className="text-[10px] text-[#69706A] bg-[#F4F1E8] p-2 rounded border border-[#D8D5CA] leading-relaxed">
+            <div className="text-[11.5px] text-[#5E6963] bg-[#F4F5F3] p-2 rounded border border-[#D9DDD8] leading-relaxed">
               {data.summary}
             </div>
           </>

@@ -29,7 +29,7 @@ const STEPS = [
   {
     n: '03',
     title: 'Classify and export',
-    body: 'Land cover, vegetation and change maps — out as GeoTIFF, GeoJSON or a PDF report.',
+    body: 'Land cover, vegetation and change maps, saved as GeoTIFF, GeoJSON or a PDF report.',
   },
 ];
 
@@ -64,8 +64,8 @@ const TOOLS = [
   {
     n: '03',
     title: 'Change detection',
-    body: 'Compare a baseline year with a target year and see which land cover moved where, in hectares.',
-    meta: 'Baseline vs target',
+    body: 'Put two dates or two areas side by side and see how many hectares each class gained or lost.',
+    meta: 'Any two dates',
   },
 ];
 
@@ -81,7 +81,7 @@ const EXPORTS = [
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-[#F4F1E8] text-[#1F231E] antialiased selection:bg-[#E8C9A8] selection:text-[#1F231E]">
+    <div className="min-h-screen bg-[#F4F5F3] text-[#16201B] antialiased selection:bg-[#E8C9A8] selection:text-[#16201B]">
       {/* ─────────── Hero ─────────── */}
       <section className="relative text-white min-h-[100svh] lg:min-h-[680px] lg:h-[100svh] lg:max-h-[1100px] flex flex-col overflow-hidden">
         {/* Niger–Benue confluence, Lokoja — Esri World Imagery */}
@@ -133,13 +133,13 @@ export default function LandingPage() {
         {/* Headline + steps */}
         <div className="relative z-10 flex-1 flex flex-col justify-end px-5 sm:px-10 lg:px-14 pt-20 lg:pt-0 pb-10 sm:pb-12">
           <div className="max-w-[1100px]">
-            <h1 className="font-display font-medium tracking-[-0.045em] leading-[0.95] text-[clamp(44px,8.2vw,124px)]">
-              Satellite <span className="text-[#E9C79F]">analysis,</span>
+            <h1 className="font-display font-medium tracking-[-0.045em] leading-[1.06] text-[clamp(42px,min(8.2vw,15svh),124px)]">
+              Satellite <span className="text-[#BFE0CF]">analysis,</span>
               <br />
-              <span className="text-[#E9C79F]">without the GIS</span> overhead.
+              <span className="text-[#BFE0CF]">without the GIS</span> overhead.
             </h1>
             <p className="mt-6 sm:mt-8 max-w-[440px] text-[17px] sm:text-[19px] leading-[1.45] text-white/85">
-              Map land cover, vegetation and water for any place on Earth — right in your browser.
+              Map land cover, vegetation and water for any place on Earth, right in your browser.
             </p>
           </div>
 
@@ -147,7 +147,7 @@ export default function LandingPage() {
             <div className="flex flex-wrap items-center gap-3 order-2 xl:order-1">
               <Link
                 href="/app"
-                className="group inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#E9C79F] hover:bg-[#F1D5B4] text-[#1F231E] px-5 py-3 text-[15px] font-medium transition-colors"
+                className="group inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#BFE0CF] hover:bg-[#D3EBDF] text-[#16201B] px-5 py-3 text-[15px] font-medium transition-colors"
               >
                 Open the workspace
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
@@ -179,40 +179,40 @@ export default function LandingPage() {
 
       <main>
         {/* ─────────── Workspace ─────────── */}
-        <section id="workspace" className="px-5 sm:px-10 lg:px-14 pt-24 sm:pt-32 pb-20 bg-[#F4F1E8]">
+        <section id="workspace" className="px-5 sm:px-10 lg:px-14 pt-24 sm:pt-32 pb-20 bg-[#F4F5F3]">
           <div className="max-w-[1320px] mx-auto">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end">
-              <h2 className="lg:col-span-7 font-display text-[clamp(34px,4.6vw,64px)] font-medium tracking-[-0.04em] leading-[1.02]">
+              <h2 className="lg:col-span-7 font-display text-[clamp(34px,4.6vw,64px)] font-medium tracking-[-0.04em] leading-[1.08]">
                 One screen, built around the map.
               </h2>
-              <p className="lg:col-span-5 text-[17px] leading-[1.6] text-[#5B6159] max-w-[480px]">
-                The workflow sits on the left, layers and tools on the right, and the map takes everything in between.
-                Results open underneath only when there is something to read.
+              <p className="lg:col-span-5 text-[17px] leading-[1.6] text-[#535E57] max-w-[480px]">
+                Set the place and the dates on the left. The map stays centred on your area while it works, and the result opens on
+                the right with every class measured in hectares.
               </p>
             </div>
 
             <figure className="mt-12 sm:mt-16">
-              <div className="rounded-xl overflow-hidden border border-[#D8D5CA] bg-[#E9E6DC] shadow-[0_30px_60px_-30px_rgba(31,35,30,0.35)]">
+              <div className="rounded-xl overflow-hidden border border-[#D9DDD8] bg-[#E9ECE8] shadow-[0_30px_60px_-30px_rgba(31,35,30,0.35)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/geoclass-workspace-real.jpg"
-                  alt="The GeoClass workspace: workflow panel on the left, satellite map in the centre, layer list on the right"
+                  alt="The GeoClass workspace after analysing Lokoja: settings on the left, the classified map in the centre, hectares per class on the right"
                   className="block w-full h-auto"
                   loading="lazy"
                 />
               </div>
-              <figcaption className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-6 text-[14.5px] leading-[1.55] text-[#5B6159]">
+              <figcaption className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-6 text-[14.5px] leading-[1.55] text-[#535E57]">
                 <div>
-                  <span className="block text-[#1F231E] font-medium mb-1">Workflow</span>
-                  Area, imagery, classifier and accuracy settings — in the order you use them.
+                  <span className="block text-[#16201B] font-medium mb-1">Set up</span>
+                  Draw or search for an area, pick a period, press one button.
                 </div>
                 <div>
-                  <span className="block text-[#1F231E] font-medium mb-1">Map</span>
-                  Draw, measure, annotate and swipe between years directly on the imagery.
+                  <span className="block text-[#16201B] font-medium mb-1">Map</span>
+                  Measure, annotate, swipe between layers, and correct any spot the classifier got wrong.
                 </div>
                 <div>
-                  <span className="block text-[#1F231E] font-medium mb-1">Layers &amp; tools</span>
-                  Twelve layers to toggle and blend, plus pixel-level inspection.
+                  <span className="block text-[#16201B] font-medium mb-1">Results</span>
+                  Area and confidence for each class, comparison with other dates, and alerts when cover changes.
                 </div>
               </figcaption>
             </figure>
@@ -220,15 +220,15 @@ export default function LandingPage() {
         </section>
 
         {/* ─────────── Layers ─────────── */}
-        <section id="layers" className="px-5 sm:px-10 lg:px-14 py-24 sm:py-32 bg-[#FAF9F5] border-t border-[#E3E0D5]">
+        <section id="layers" className="px-5 sm:px-10 lg:px-14 py-24 sm:py-32 bg-[#FFFFFF] border-t border-[#E1E5E0]">
           <div className="max-w-[1320px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12">
             <div className="lg:col-span-4">
               <div className="lg:sticky lg:top-12">
-                <h2 className="font-display text-[clamp(34px,4.2vw,56px)] font-medium tracking-[-0.04em] leading-[1.02]">
+                <h2 className="font-display text-[clamp(34px,4.2vw,56px)] font-medium tracking-[-0.04em] leading-[1.08]">
                   Twelve ways to read the same ground.
                 </h2>
-                <p className="mt-6 text-[17px] leading-[1.6] text-[#5B6159] max-w-[400px]">
-                  Every layer is computed on Google Earth Engine for your area and dates — nothing is pre-rendered or
+                <p className="mt-6 text-[17px] leading-[1.6] text-[#535E57] max-w-[400px]">
+                  Every layer is computed on Google Earth Engine for your area and dates. Nothing is pre-rendered or
                   cached from somewhere else.
                 </p>
               </div>
@@ -236,15 +236,15 @@ export default function LandingPage() {
 
             <ul className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-10">
               {LAYERS.map((l) => (
-                <li key={l.name} className="flex gap-4 py-5 border-t border-[#E3E0D5]">
+                <li key={l.name} className="flex gap-4 py-5 border-t border-[#E1E5E0]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={l.img} alt="" className="w-12 h-12 rounded-md object-cover flex-shrink-0" loading="lazy" />
                   <div className="min-w-0">
                     <div className="flex items-baseline justify-between gap-3">
                       <h3 className="font-medium text-[16px] tracking-[-0.01em]">{l.name}</h3>
-                      <span className="font-mono text-[11px] text-[#8A908A] whitespace-nowrap">{l.source}</span>
+                      <span className="font-mono text-[11px] text-[#8A938D] whitespace-nowrap">{l.source}</span>
                     </div>
-                    <p className="mt-1 text-[14px] leading-[1.5] text-[#5B6159]">{l.note}</p>
+                    <p className="mt-1 text-[14px] leading-[1.5] text-[#535E57]">{l.note}</p>
                   </div>
                 </li>
               ))}
@@ -253,13 +253,13 @@ export default function LandingPage() {
         </section>
 
         {/* ─────────── Tools ─────────── */}
-        <section id="tools" className="px-5 sm:px-10 lg:px-14 py-24 sm:py-32 bg-[#1F241D] text-[#F1EEE4]">
+        <section id="tools" className="px-5 sm:px-10 lg:px-14 py-24 sm:py-32 bg-[#1F241D] text-[#EDEFEC]">
           <div className="max-w-[1320px] mx-auto">
-            <h2 className="font-display text-[clamp(34px,4.6vw,64px)] font-medium tracking-[-0.04em] leading-[1.02] max-w-[820px]">
+            <h2 className="font-display text-[clamp(34px,4.6vw,64px)] font-medium tracking-[-0.04em] leading-[1.08] max-w-[820px]">
               Look closer than a map lets you.
             </h2>
-            <p className="mt-6 text-[17px] leading-[1.6] text-[#B9B6AA] max-w-[560px]">
-              When a colour on the map raises a question, these answer it — straight from the underlying reflectance,
+            <p className="mt-6 text-[17px] leading-[1.6] text-[#B4BBB5] max-w-[560px]">
+              When a colour on the map raises a question, these answer it, straight from the underlying reflectance,
               backscatter and elevation values.
             </p>
 
@@ -267,11 +267,11 @@ export default function LandingPage() {
               {TOOLS.map((t) => (
                 <article key={t.n} className="border-t border-white/15 pt-6">
                   <div className="flex items-baseline justify-between">
-                    <span className="font-display text-[30px] tracking-[-0.03em] text-[#E9C79F]">{t.n}</span>
+                    <span className="font-display text-[30px] tracking-[-0.03em] text-[#BFE0CF]">{t.n}</span>
                     <span className="font-mono text-[11px] text-[#8E8B80]">{t.meta}</span>
                   </div>
                   <h3 className="mt-5 font-display text-[24px] tracking-[-0.02em]">{t.title}</h3>
-                  <p className="mt-3 text-[15px] leading-[1.6] text-[#B9B6AA]">{t.body}</p>
+                  <p className="mt-3 text-[15px] leading-[1.6] text-[#B4BBB5]">{t.body}</p>
                 </article>
               ))}
             </div>
@@ -279,13 +279,13 @@ export default function LandingPage() {
         </section>
 
         {/* ─────────── Exports ─────────── */}
-        <section id="exports" className="px-5 sm:px-10 lg:px-14 py-24 sm:py-32 bg-[#F4F1E8]">
+        <section id="exports" className="px-5 sm:px-10 lg:px-14 py-24 sm:py-32 bg-[#F4F5F3]">
           <div className="max-w-[1320px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
             <div className="lg:col-span-5">
-              <h2 className="font-display text-[clamp(34px,4.2vw,56px)] font-medium tracking-[-0.04em] leading-[1.02]">
+              <h2 className="font-display text-[clamp(34px,4.2vw,56px)] font-medium tracking-[-0.04em] leading-[1.08]">
                 Take it into QGIS, ArcGIS or a board meeting.
               </h2>
-              <p className="mt-6 text-[17px] leading-[1.6] text-[#5B6159] max-w-[440px]">
+              <p className="mt-6 text-[17px] leading-[1.6] text-[#535E57] max-w-[440px]">
                 Results leave GeoClass in standard formats, in WGS 84, ready to drop into whatever comes next.
               </p>
             </div>
@@ -294,12 +294,12 @@ export default function LandingPage() {
               <table className="w-full text-left">
                 <tbody>
                   {EXPORTS.map((e) => (
-                    <tr key={e.fmt} className="border-t border-[#D8D5CA] last:border-b">
+                    <tr key={e.fmt} className="border-t border-[#D9DDD8] last:border-b">
                       <td className="py-5 pr-4 font-display text-[20px] sm:text-[22px] tracking-[-0.02em] whitespace-nowrap align-top">
                         {e.fmt}
                       </td>
-                      <td className="py-5 pr-4 text-[15px] text-[#5B6159] align-top pt-[23px]">{e.what}</td>
-                      <td className="py-5 font-mono text-[12px] text-[#8A908A] text-right align-top pt-[25px] hidden sm:table-cell">
+                      <td className="py-5 pr-4 text-[15px] text-[#535E57] align-top pt-[23px]">{e.what}</td>
+                      <td className="py-5 font-mono text-[12px] text-[#8A938D] text-right align-top pt-[25px] hidden sm:table-cell">
                         {e.ext}
                       </td>
                     </tr>
@@ -321,10 +321,10 @@ export default function LandingPage() {
           <div className="relative z-10 w-full px-5 sm:px-10 lg:px-14 py-20 sm:py-24">
             <div className="max-w-[1320px] mx-auto flex flex-col lg:flex-row lg:items-end lg:justify-between gap-10">
               <div>
-                <h2 className="font-display text-[clamp(38px,5.4vw,80px)] font-medium tracking-[-0.045em] leading-[0.98]">
+                <h2 className="font-display text-[clamp(38px,5.4vw,80px)] font-medium tracking-[-0.045em] leading-[1.08]">
                   Pick a place.
                   <br />
-                  <span className="text-[#E9C79F]">See what changed.</span>
+                  <span className="text-[#BFE0CF]">See what changed.</span>
                 </h2>
                 <p className="mt-6 text-[17px] leading-[1.55] text-white/80 max-w-[460px]">
                   No install and no sign-up to start. Draw an area and the imagery comes to you.
@@ -333,7 +333,7 @@ export default function LandingPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <Link
                   href="/app"
-                  className="group inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#E9C79F] hover:bg-[#F1D5B4] text-[#1F231E] px-5 py-3 text-[15px] font-medium transition-colors"
+                  className="group inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#BFE0CF] hover:bg-[#D3EBDF] text-[#16201B] px-5 py-3 text-[15px] font-medium transition-colors"
                 >
                   Open the workspace
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
@@ -354,20 +354,20 @@ export default function LandingPage() {
       </main>
 
       {/* ─────────── Footer ─────────── */}
-      <footer className="px-5 sm:px-10 lg:px-14 py-12 bg-[#F4F1E8] border-t border-[#E3E0D5]">
+      <footer className="px-5 sm:px-10 lg:px-14 py-12 bg-[#F4F5F3] border-t border-[#E1E5E0]">
         <div className="max-w-[1320px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-8">
           <div className="flex items-center gap-2.5">
             <LogoMark dark />
             <span className="font-display text-[17px] font-medium tracking-[-0.02em]">GeoClass</span>
-            <span className="text-[13px] text-[#8A908A] ml-3">© {new Date().getFullYear()}</span>
+            <span className="text-[13px] text-[#8A938D] ml-3">© {new Date().getFullYear()}</span>
           </div>
-          <nav className="flex flex-wrap gap-x-7 gap-y-2 text-[14px] text-[#5B6159]" aria-label="Footer">
-            <Link href="/app" className="hover:text-[#1F231E]">Workspace</Link>
-            <a href="#layers" className="hover:text-[#1F231E]">Layers</a>
-            <a href="#exports" className="hover:text-[#1F231E]">Exports</a>
-            <Link href="/methods" className="hover:text-[#1F231E]">Methods &amp; API</Link>
+          <nav className="flex flex-wrap gap-x-7 gap-y-2 text-[14px] text-[#535E57]" aria-label="Footer">
+            <Link href="/app" className="hover:text-[#16201B]">Workspace</Link>
+            <a href="#layers" className="hover:text-[#16201B]">Layers</a>
+            <a href="#exports" className="hover:text-[#16201B]">Exports</a>
+            <Link href="/methods" className="hover:text-[#16201B]">Methods &amp; API</Link>
           </nav>
-          <p className="text-[12.5px] text-[#8A908A] max-w-[360px] md:text-right">
+          <p className="text-[12.5px] text-[#8A938D] max-w-[360px] md:text-right">
             Data: ESA Copernicus Sentinel-1/2, USGS Landsat 8/9, Copernicus DEM, Google Dynamic World.
           </p>
         </div>
@@ -378,12 +378,12 @@ export default function LandingPage() {
 
 /* A simple contour-ring mark: concentric survey rings with an offset pin. */
 function LogoMark({ dark = false }: { dark?: boolean }) {
-  const ink = dark ? '#1F231E' : '#FFFFFF';
+  const ink = dark ? '#16201B' : '#FFFFFF';
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle cx="12" cy="12" r="10.25" stroke={ink} strokeWidth="1.5" />
       <circle cx="12" cy="12" r="6" stroke={ink} strokeWidth="1.5" strokeOpacity="0.7" />
-      <circle cx="14.2" cy="10" r="2.4" fill="#C96B3C" />
+      <circle cx="14.2" cy="10" r="2.4" fill="#1E5A43" />
     </svg>
   );
 }

@@ -2,7 +2,6 @@ import logging
 import datetime
 from typing import List, Dict, Any, Optional
 import ee
-import numpy as np
 
 from gee_service import initialize_gee, get_map_tile_url
 
@@ -61,13 +60,7 @@ def compute_temporal_change_engine(
     mag_threshold = threshold_map.get(sensitivity, threshold_map["moderate"]).get(index_name.lower(), 0.15)
 
     # Calculate total AOI area in hectares
-    total_area_ha = 0.0
-    try:
-        area_m2 = aoi.area(maxError=10).getInfo()
-        total_area_ha = round(area_m2 / 10000.0, 2)
-    except Exception as e:
-        logger.warning(f"Could not compute exact AOI area server-side: {e}")
-        total_area_ha = 500.0
+    total_area_ha = round(aoi.area(maxError=10).getInfo() / 10000.0, 2)
 
     # Build annual composite collection with target index
     annual_images = []
@@ -153,55 +146,29 @@ def compute_temporal_change_engine(
     annual_breakdown = {}
     total_disturbed_ha = 0.0
 
-    try:
-        # Calculate pixel count per onset year via frequency histogram
-        pixel_scale = 20  # Reduced scale for responsive zonal extraction
-        hist = onset_year_img.reduceRegion(
-            reducer=ee.Reducer.frequencyHistogram(),
-            geometry=aoi,
-            scale=pixel_scale,
-            maxPixels=1e8
-        ).getInfo()
-
-        onset_counts = hist.get('onset_year', {})
-        pixel_ha = (pixel_scale * pixel_scale) / 10000.0
-
-        for yr in years[1:]:
-            str_yr = str(yr)
-            p_count = float(onset_counts.get(str_yr, 0.0))
-            ha = round(p_count * pixel_ha, 2)
-            pct = round((ha / total_area_ha * 100.0) if total_area_ha > 0 else 0.0, 2)
-            annual_breakdown[str_yr] = {
-                "year": yr,
-                "disturbed_ha": ha,
-                "percentage_of_aoi": pct
-            }
-            total_disturbed_ha += ha
-
-    except Exception as stats_err:
-        logger.warning(f"Server-side frequency histogram fallback triggered: {stats_err}")
-        # Synthetic deterministic realistic estimates based on coordinates
-        lat_c = sum(p[1] for p in aoi_coords) / len(aoi_coords) if aoi_coords else 37.7
-        lng_c = sum(p[0] for p in aoi_coords) / len(aoi_coords) if aoi_coords else -122.2
-        rng = np.random.RandomState(int((abs(lat_c) + abs(lng_c)) * 1000) & 0xFFFF)
-        
-        fraction = rng.uniform(0.06, 0.18)
-        total_disturbed_ha = round(total_area_ha * fraction, 2)
-        shares = rng.dirichlet(np.ones(len(years) - 1))
-        
-        for idx, yr in enumerate(years[1:]):
-            ha = round(total_disturbed_ha * float(shares[idx]), 2)
-            annual_breakdown[str(yr)] = {
-                "year": yr,
-                "disturbed_ha": ha,
-                "percentage_of_aoi": round((ha / total_area_ha * 100.0) if total_area_ha > 0 else 0.0, 2)
-            }
+    # "Recovered" pixels were disturbed at some point but are back near the start-year level by the end
+    final_delta = annual_images[-1].subtract(baseline_img) if index_name.lower() == "ndbi" else baseline_img.subtract(annual_images[-1])
+    hectares = ee.Image.pixelArea().divide(10000)
+    region = dict(geometry=aoi, scale=20, maxPixels=1e9, bestEffort=True)
+    info = ee.Dictionary({
+        "by_year": hectares.addBands(onset_year_img.toInt()).reduceRegion(
+            reducer=ee.Reducer.sum().group(groupField=1, groupName='year'), **region).get('groups'),
+        "recovered": hectares.updateMask(disturbed_mask.And(final_delta.lte(mag_threshold))).rename('ha').reduceRegion(
+            reducer=ee.Reducer.sum(), **region).get('ha', 0),
+    }).getInfo()
+    onset_ha = {int(g["year"]): float(g["sum"]) for g in info["by_year"] or []}
+    for yr in years[1:]:
+        ha = round(onset_ha.get(yr, 0.0), 2)
+        annual_breakdown[str(yr)] = {
+            "year": yr,
+            "disturbed_ha": ha,
+            "percentage_of_aoi": round((ha / total_area_ha * 100.0) if total_area_ha > 0 else 0.0, 2)
+        }
+        total_disturbed_ha += ha
 
     total_disturbed_ha = round(total_disturbed_ha, 2)
     disturbed_pct = round((total_disturbed_ha / total_area_ha * 100.0) if total_area_ha > 0 else 0.0, 1)
-
-    # Estimate recovery / regrowth rate
-    recovered_ha = round(total_disturbed_ha * 0.28, 2)
+    recovered_ha = round(min(float(info["recovered"] or 0), total_disturbed_ha), 2)
     net_loss_ha = round(total_disturbed_ha - recovered_ha, 2)
 
     return {

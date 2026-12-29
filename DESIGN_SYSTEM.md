@@ -13,7 +13,7 @@ GeoClass is designed as a **scientific mapping workstation**, not an AI dashboar
       / \
      /   \  Precise & Quiet (No neon, No glassmorphism)
     /  ▲  \
-   /  / \  \  Terracotta Accent (#C96B3C) + Warm Paper (#FAF9F5)
+   /  / \  \  Survey Green (#1E5A43) + White Paper (#FFFFFF)
   /__/___\__\
 ```
 
@@ -23,47 +23,49 @@ GeoClass is designed as a **scientific mapping workstation**, not an AI dashboar
 2. **No AI Aesthetic**: Strictly avoid neon greens (`#00FF88`), glassmorphism, glossy rounded cards, bouncing animations, glowing borders, and AI buzzword chips (*"Powered by AI"*, *"Model Online"*).
 3. **Scientific & Instrumental**: Visual references come from cartography, surveying, geology, and remote sensing. Controls resemble precision instruments.
 4. **Information Density over Decoration**: Every icon, line, and readout communicates geospatial data. White space is calibrated for high information density without unnecessary padding.
-5. **Terracotta is GeoClass**: `#C96B3C` is the primary brand accent (active states, selected AOI, primary action). Green is reserved exclusively for ecological/environmental data (vegetation, NDVI).
+5. **Colour belongs to the data**: the interface is white, ink and one deep green (`#1E5A43`, primary action and links). Class colours come from the legend. The study area outline is yellow (`#FFD400`) so it reads on any imagery.
+6. **Say it plainly**: labels are words a first-time visitor knows. No uppercase tracking, badges, decorative icons or status dots.
 
 ---
 
 ## 01. Color System
 
-The default interface is **warm light paper**, allowing satellite imagery, false-color composites, and raster overlays to provide visual richness.
+The default interface is **white, with cool grey lines**, allowing satellite imagery, false-color composites, and raster overlays to provide visual richness.
 
 ### Primary Palette (Paper & Ink)
 
 | Token | Hex | Role | Usage |
 | :--- | :--- | :--- | :--- |
-| `paper-50` | `#FAF9F5` | Main Surface | Workstation background, primary card surfaces |
-| `paper-100` | `#F4F1E8` | Canvas & Backdrops | Secondary panel background, subtle hovers |
-| `paper-200` | `#E9E6DC` | Elevated / Interactive | Active selections, input fills, dropdown hover |
-| `line` | `#D8D5CA` | Structural Divider | 1px clean borders, panel dividers |
-| `line-subtle` | `#E3E0D5` | Minor Gridline | Table row dividers, subtle separations |
-| `line-strong` | `#BCB8AA` | Emphasized Border | Active input stroke, focus states |
-| `ink-900` | `#202522` | Primary Text | Headings, active values, high-contrast labels |
-| `ink-700` | `#454B46` | Secondary Text | Section headers, form labels |
-| `ink-500` | `#69706A` | Supporting Text | Body copy, secondary metadata, unit labels |
-| `ink-400` | `#8A908A` | Subtle / Placeholder | Disabled states, empty placeholder text |
+| `paper-50` | `#FFFFFF` | Main Surface | Workstation background, primary card surfaces |
+| `paper-100` | `#F4F5F3` | Canvas & Backdrops | Secondary panel background, subtle hovers |
+| `paper-200` | `#E9ECE8` | Elevated / Interactive | Active selections, input fills, dropdown hover |
+| `line` | `#D9DDD8` | Structural Divider | 1px clean borders, panel dividers |
+| `line-subtle` | `#E1E5E0` | Minor Gridline | Table row dividers, subtle separations |
+| `line-strong` | `#B4BBB5` | Emphasized Border | Active input stroke, focus states |
+| `ink-900` | `#16201B` | Primary Text | Headings, active values, high-contrast labels |
+| `ink-700` | `#3D4741` | Secondary Text | Section headers, form labels |
+| `ink-500` | `#5E6963` | Supporting Text | Body copy, secondary metadata, unit labels |
+| `ink-400` | `#8A938D` | Subtle / Placeholder | Disabled states, empty placeholder text |
 
 ### Primary Brand & Functional Accents
 
 | Token | Hex | Role | Usage |
 | :--- | :--- | :--- | :--- |
-| `survey-500` | `#C96B3C` | Primary Brand | Primary action buttons, active tab underline, AOI vector border |
-| `survey-600` | `#AD5630` | Hover Accent | Primary button hover, pressed states |
-| `survey-100` | `#F3DFD3` | Accent Wash | Active selection background, highlighted tag fill |
-| `topo-500` | `#416B73` | Secondary Accent | Secondary metrics, analytical charts, elevation tools |
+| `survey-500` | `#1E5A43` | Primary Brand | Primary action buttons, active tab underline, AOI vector border |
+| `survey-600` | `#174A37` | Hover Accent | Primary button hover, pressed states |
+| `survey-100` | `#E3EEE8` | Accent Wash | Active selection background, highlighted tag fill |
+| `topo-500` | `#33606E` | Secondary Accent | Secondary metrics, analytical charts, elevation tools |
 | `topo-600` | `#355A61` | Secondary Hover | Hover state on secondary interactive tools |
-| `vegetation-500` | `#6F8060` | Environmental Data | NDVI values, forest/canopy data, ecological readouts |
-| `vegetation-100` | `#E4E9DF` | Vegetation Wash | Background badge for environmental metrics |
-| `warning-500` | `#B68A3A` | Warning / Advisory | High cloud cover warnings, incomplete data bounds |
+| `vegetation-500` | `#4C6B59` | Environmental Data | NDVI values, forest/canopy data, ecological readouts |
+| `vegetation-100` | `#E6EFE9` | Vegetation Wash | Background badge for environmental metrics |
+| `warning-500` | `#8F6A1C` | Warning / Advisory | High cloud cover warnings, incomplete data bounds |
 | `danger-500` | `#A84E42` | Error / Alert | Boundary invalidity, acquisition failure |
 
-### Semantic Color Rule: Orange vs Green
+### Colour roles
 
-* **Terracotta (`#C96B3C`)**: Current active workflow, AOI boundary, selected layers, primary button triggers.
-* **Vegetation Green (`#6F8060`)**: Plant biomass, NDVI, crop health, ecological land cover.
+* **Survey green (`#1E5A43`)**: primary button, links, focus, selected items.
+* **Yellow (`#FFD400`)**: the study area outline, nothing else.
+* **Class colours**: map, legend, tables and charts share one set.
 
 ---
 
@@ -92,7 +94,7 @@ The typography reinforces precision and scientific publishing.
 ### Typefaces
 
 * **Primary UI (`IBM Plex Sans`)**: Used for all standard interface text, buttons, labels, and headers.
-* **Monospace (`IBM Plex Mono`)**: Reserved strictly for coordinates, EPSG codes, dates, resolutions, numerical sensor telemetry, and spectral values.
+* **Monospace (`IBM Plex Mono`)**: Used in code samples and on the methods page. The workspace uses the interface face with tabular figures.
 
 ### Type Scale
 
@@ -142,7 +144,7 @@ Restrained and architectural. Avoid pill shapes.
 
 ### Borders vs Shadows
 
-* **Primary separation**: `1px solid #D8D5CA` (`var(--gc-line)`).
+* **Primary separation**: `1px solid #D9DDD8` (`var(--gc-line)`).
 * **Shadows**: Minimal.
   * Default: `none`
   * Floating map controls: `0 2px 8px rgba(32, 37, 34, 0.12)`
@@ -155,71 +157,51 @@ Restrained and architectural. Avoid pill shapes.
 ### Buttons
 
 * **Primary Button**:
-  * Background: `#C96B3C` (`var(--gc-survey-500)`)
+  * Background: `#1E5A43` (`var(--gc-survey-500)`)
   * Text: `#FFFFFF`, weight 500, size 13px
   * Height: `36px`, padding `0 14px`
   * Radius: `4px`
-  * Hover: `#AD5630`
+  * Hover: `#174A37`
 * **Secondary / Outline Button**:
   * Background: Transparent
-  * Border: `1px solid #D8D5CA`
-  * Text: `#202522`, size 13px
-  * Hover: Background `#F4F1E8`
+  * Border: `1px solid #D9DDD8`
+  * Text: `#16201B`, size 13px
+  * Hover: Background `#F4F5F3`
 * **Ghost Action**:
   * Background: Transparent
-  * Text: `#454B46`
-  * Hover: Background `#E9E6DC`, radius 4px
+  * Text: `#3D4741`
+  * Hover: Background `#E9ECE8`, radius 4px
 
 ### Inputs & Form Controls
 
-* Background: `#FAF9F5` (`paper-50`)
-* Border: `1px solid #D8D5CA`
+* Background: `#FFFFFF` (`paper-50`)
+* Border: `1px solid #D9DDD8`
 * Radius: `4px`
 * Height: `34px`
-* Text: `#202522`, placeholder `#8A908A`
-* Focus: Border `#C96B3C`, ring `0 0 0 1px #C96B3C`
+* Text: `#16201B`, placeholder `#8A938D`
+* Focus: Border `#1E5A43`, ring `0 0 0 1px #1E5A43`
 
 ### Map Toolbars & Instrument Controls
 
 Floating map instruments must feel like optical surveying gear:
-* Background: `#FAF9F5`
-* Border: `1px solid #D8D5CA`
+* Background: `#FFFFFF`
+* Border: `1px solid #D9DDD8`
 * Radius: `4px`
 * Item size: `32px x 32px`
-* Active item: Background `#F3DFD3`, icon `#C96B3C`
+* Active item: Background `#E3EEE8`, icon `#1E5A43`
 
 ---
 
 ## 06. Application Layout
 
-The layout is built as a three-column workstation with a persistent bottom analysis drawer.
+Three columns: settings, map, results. There is no status row or bottom drawer.
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ [Logo] GeoClass   Projects   Imagery   Classification   Analytics  [NI]│
-├─────────────────┬──────────────────────────────────────┬───────────────┤
-│ WORKSPACE       │                                      │ LAYERS        │
-│ (280px - 304px) │                                      │ (300px - 330px)
-│                 │                                      │               │
-│ • Area of       │                 MAP                  │ • Sentinel-2  │
-│   Interest      │              WORKSPACE               │ • Elevation   │
-│ • Satellite     │                                      │ • Land Cover  │
-│   Imagery       │                                      │ • Analytics   │
-│ • Model Setup   │                                      │               │
-├─────────────────┴──────────────────────────────────────┴───────────────┤
-│ Sentinel-2 · 10m · 2024-10-01 → 2024-12-31 · 37.7749° N · EPSG:4326   │
-├────────────────────────────────────────────────────────────────────────┤
-│ Classification Analysis | Statistics | Metadata                        │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-### Proportions
-
-* **Left Panel**: `280px` – `304px` (fixed width, collapsible)
-* **Right Panel**: `300px` – `330px` (fixed width, collapsible)
-* **Map Canvas**: Takes all remaining viewport space.
-* **Bottom Status Bar**: Persistent `28px` telemetry bar in `IBM Plex Mono`.
-* **Bottom Analysis Drawer**: Resizable/collapsible drawer for class breakdowns, histograms, and transition matrices.
+* **Header** (`52px`): brand, quick search (⌘K), Saved, Watch, Save, Share.
+* **Set up** (`292px`, folds): area, period, imagery, method, and one primary button at the foot.
+* **Map**: everything left over. Fixed lanes keep items apart: tools top left, view controls right, messages top centre under the tools, legend bottom left, scale bottom right. New overlays go in one of these lanes.
+* **Results / Layers** (`372px`, folds): progress while an analysis runs, then the result. Longer reading opens in the Full report dialog.
+* Below `1360px` only one side panel is open at a time. Below `1024px` they become drawers with a text-only bottom bar.
+* The map frames the study area with equal margins whenever the area or the map size changes, until the user moves it. **Centre** brings it back.
 
 ---
 
@@ -236,30 +218,30 @@ Icons support technical precision rather than decorative flourish:
 
 ```css
 :root {
-  --gc-paper-50: #FAF9F5;
-  --gc-paper-100: #F4F1E8;
-  --gc-paper-200: #E9E6DC;
+  --gc-paper-50: #FFFFFF;
+  --gc-paper-100: #F4F5F3;
+  --gc-paper-200: #E9ECE8;
 
-  --gc-line: #D8D5CA;
-  --gc-line-subtle: #E3E0D5;
-  --gc-line-strong: #BCB8AA;
+  --gc-line: #D9DDD8;
+  --gc-line-subtle: #E1E5E0;
+  --gc-line-strong: #B4BBB5;
 
-  --gc-ink-900: #202522;
-  --gc-ink-700: #454B46;
-  --gc-ink-500: #69706A;
-  --gc-ink-400: #8A908A;
+  --gc-ink-900: #16201B;
+  --gc-ink-700: #3D4741;
+  --gc-ink-500: #5E6963;
+  --gc-ink-400: #8A938D;
 
-  --gc-survey-500: #C96B3C;
-  --gc-survey-600: #AD5630;
-  --gc-survey-100: #F3DFD3;
+  --gc-survey-500: #1E5A43;
+  --gc-survey-600: #174A37;
+  --gc-survey-100: #E3EEE8;
 
-  --gc-topo-500: #416B73;
+  --gc-topo-500: #33606E;
   --gc-topo-600: #355A61;
 
-  --gc-vegetation-500: #6F8060;
-  --gc-vegetation-100: #E4E9DF;
+  --gc-vegetation-500: #4C6B59;
+  --gc-vegetation-100: #E6EFE9;
 
-  --gc-warning-500: #B68A3A;
+  --gc-warning-500: #8F6A1C;
   --gc-danger-500: #A84E42;
 
   --gc-radius-sm: 2px;

@@ -1,8 +1,6 @@
 import { ClassData } from './types';
 
 export const MAX_AOI_HA = 50000;
-export const CONFIDENCE_ROWS = 5;
-export const CONFIDENCE_COLS = 6;
 export const VEGETATION_CLASSES = ['Forest', 'Grass', 'Wetland', 'Agriculture', 'Shrub'];
 
 export const calculateAOIArea = (polygonCoords: number[][]): number => {
@@ -117,52 +115,6 @@ export const getLocationZoom = (type?: string) => {
   return 13;
 };
 
-export const getConfidenceScore = (row: number, col: number) => (
-  58 + Math.round(Math.abs(Math.sin((row + 1.7) * (col + 2.3))) * 38)
-);
-
-export const getConfidenceReview = (threshold: number) => {
-  const zoneCounts: Record<string, number> = {
-    northwest: 0,
-    northeast: 0,
-    southwest: 0,
-    southeast: 0,
-  };
-  let scoreTotal = 0;
-  let reviewCells = 0;
-  let criticalCells = 0;
-  let lowestScore = 100;
-
-  for (let row = 0; row < CONFIDENCE_ROWS; row++) {
-    for (let col = 0; col < CONFIDENCE_COLS; col++) {
-      const score = getConfidenceScore(row, col);
-      scoreTotal += score;
-      lowestScore = Math.min(lowestScore, score);
-
-      if (score < threshold) {
-        reviewCells += 1;
-        if (threshold - score > 16) criticalCells += 1;
-        const vertical = row < CONFIDENCE_ROWS / 2 ? 'north' : 'south';
-        const horizontal = col < CONFIDENCE_COLS / 2 ? 'west' : 'east';
-        zoneCounts[`${vertical}${horizontal}`] += 1;
-      }
-    }
-  }
-
-  const focusZone = Object.entries(zoneCounts).sort((a, b) => b[1] - a[1])[0][0];
-  const reviewShare = Math.round((reviewCells / (CONFIDENCE_ROWS * CONFIDENCE_COLS)) * 100);
-
-  return {
-    averageScore: Math.round(scoreTotal / (CONFIDENCE_ROWS * CONFIDENCE_COLS)),
-    criticalCells,
-    focusZone,
-    lowestScore,
-    reviewCells,
-    reviewShare,
-    totalCells: CONFIDENCE_ROWS * CONFIDENCE_COLS,
-  };
-};
-
 export const getTemporalChangeTone = (className: string, areaChange: number) => {
   const stable = Math.abs(areaChange) < 0.1;
   if (stable) {
@@ -176,9 +128,9 @@ export const getTemporalChangeTone = (className: string, areaChange: number) => 
   if (className === 'Urban' || className === 'Bare Land') {
     return areaChange > 0
       ? {
-          borderClass: 'border-[#C8834C]/40',
-          textClass: 'text-[#C8834C]',
-          iconClass: 'text-[#C8834C]',
+          borderClass: 'border-[#8F6A1C]/40',
+          textClass: 'text-[#8F6A1C]',
+          iconClass: 'text-[#8F6A1C]',
         }
       : {
           borderClass: 'border-[#7FA35C]/30',

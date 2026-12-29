@@ -160,7 +160,7 @@ export default function TransitionSankey({
 
   if (matrix.length === 0) {
     return (
-      <div className="p-6 text-center text-xs text-[#69706A] font-mono">
+      <div className="p-6 text-center text-xs text-[#5E6963] font-mono">
         No transition matrix available for the selected comparison periods.
       </div>
     );
@@ -169,25 +169,25 @@ export default function TransitionSankey({
   return (
     <div className="space-y-3">
       {/* Header and Filter Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8D5CA] pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9DDD8] pb-2">
         <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#D9622B]" />
-          <span className="text-xs font-bold uppercase tracking-wider text-[#1A1D23]">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#1E5A43]" />
+          <span className="text-xs font-bold text-[#16201B]">
             LULC Transition Dynamics (Sankey Matrix)
           </span>
-          <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-[#F4F1E8] border border-[#D8D5CA] text-[#69706A]">
+          <span className="text-[11.5px] font-mono px-1.5 py-0.5 rounded bg-[#F4F5F3] border border-[#D9DDD8] text-[#5E6963]">
             {fromPeriod} → {toPeriod}
           </span>
         </div>
 
         {/* Trajectory Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-mono">
           <button
             onClick={() => setSelectedTrajectory('all')}
             className={`px-2 py-0.5 rounded border transition-colors ${
               selectedTrajectory === 'all'
-                ? 'bg-[#1A1D23] text-white border-[#1A1D23]'
-                : 'bg-[#FAF9F5] text-[#69706A] border-[#D8D5CA] hover:bg-[#F4F1E8]'
+                ? 'bg-[#16201B] text-white border-[#16201B]'
+                : 'bg-[#FFFFFF] text-[#5E6963] border-[#D9DDD8] hover:bg-[#F4F5F3]'
             }`}
           >
             All Flows
@@ -196,8 +196,8 @@ export default function TransitionSankey({
             onClick={() => setSelectedTrajectory('transitions_only')}
             className={`px-2 py-0.5 rounded border transition-colors ${
               selectedTrajectory === 'transitions_only'
-                ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                : 'bg-[#FAF9F5] text-[#D9622B] border-[#D8D5CA] hover:bg-[#F3DFD3]'
+                ? 'bg-[#1E5A43] text-white border-[#1E5A43]'
+                : 'bg-[#FFFFFF] text-[#1E5A43] border-[#D9DDD8] hover:bg-[#E3EEE8]'
             }`}
           >
             Changes Only
@@ -208,8 +208,8 @@ export default function TransitionSankey({
               onClick={() => setSelectedTrajectory(traj)}
               className={`px-2 py-0.5 rounded border capitalize transition-colors ${
                 selectedTrajectory === traj
-                  ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                  : 'bg-[#FAF9F5] text-[#69706A] border-[#D8D5CA] hover:bg-[#F4F1E8]'
+                  ? 'bg-[#1E5A43] text-white border-[#1E5A43]'
+                  : 'bg-[#FFFFFF] text-[#5E6963] border-[#D9DDD8] hover:bg-[#F4F5F3]'
               }`}
             >
               {traj}
@@ -219,10 +219,10 @@ export default function TransitionSankey({
       </div>
 
       {/* SVG Diagram Canvas */}
-      <div className="relative border border-[#D8D5CA] rounded bg-[#FAF9F5] overflow-hidden">
+      <div className="relative border border-[#D9DDD8] rounded bg-[#FFFFFF] overflow-hidden">
         {/* Floating Tooltip */}
         {hoveredFlow && (
-          <div className="absolute top-2 right-2 pointer-events-none z-10 bg-[#1A1D23]/95 text-white p-2 rounded shadow-md text-xs font-mono space-y-1 border border-white/10 max-w-xs">
+          <div className="absolute top-2 right-2 pointer-events-none z-10 bg-[#16201B]/95 text-white p-2 rounded shadow-md text-xs font-mono space-y-1 border border-white/10 max-w-xs">
             <div className="flex items-center gap-1.5 font-bold">
               <span
                 className="w-2.5 h-2.5 rounded-xs"
@@ -236,22 +236,22 @@ export default function TransitionSankey({
               />
               <span>{hoveredFlow.to_class}</span>
             </div>
-            <div className="flex justify-between gap-4 text-[11px] text-[#FAF9F5]/80">
+            <div className="flex justify-between gap-4 text-[11px] text-[#FFFFFF]/80">
               <span>Transitioned Area:</span>
               <span className="text-white font-bold">{hoveredFlow.area_ha.toLocaleString()} ha</span>
             </div>
-            <div className="flex justify-between gap-4 text-[11px] text-[#FAF9F5]/80">
+            <div className="flex justify-between gap-4 text-[11px] text-[#FFFFFF]/80">
               <span>Share of {hoveredFlow.from_class}:</span>
               <span className="text-white font-bold">{hoveredFlow.pct_of_source}%</span>
             </div>
-            <div className="text-[10px] text-[#D9622B] uppercase tracking-wider pt-0.5">
+            <div className="text-[11.5px] text-[#1E5A43] pt-0.5">
               Trajectory: {hoveredFlow.trajectory}
             </div>
           </div>
         )}
 
         {/* Labels for Baseline and Target Columns */}
-        <div className="flex justify-between px-12 pt-2 text-[10px] uppercase font-bold text-[#69706A] tracking-wider">
+        <div className="flex justify-between px-12 pt-2 text-[11.5px] font-bold text-[#5E6963]">
           <span>{fromPeriod} (Baseline Origin)</span>
           <span>{toPeriod} (Target Destination)</span>
         </div>
@@ -288,7 +288,7 @@ export default function TransitionSankey({
                   d={r.pathD}
                   fill={`url(#grad-${i})`}
                   opacity={hoveredFlow ? (isHovered ? 0.95 : 0.15) : 0.65}
-                  stroke={isHovered ? '#1A1D23' : 'none'}
+                  stroke={isHovered ? '#16201B' : 'none'}
                   strokeWidth={isHovered ? 1.5 : 0}
                   className="transition-all duration-150 cursor-pointer"
                   onMouseEnter={() => setHoveredFlow(r.flow)}
@@ -309,7 +309,7 @@ export default function TransitionSankey({
                   height={node.h}
                   rx={2}
                   fill={LULC_COLORS[node.name] || '#8CA0AA'}
-                  stroke="#1A1D23"
+                  stroke="#16201B"
                   strokeWidth={1}
                 />
                 <text
@@ -319,7 +319,7 @@ export default function TransitionSankey({
                   fontSize={9.5}
                   fontFamily="IBM Plex Sans, sans-serif"
                   fontWeight={600}
-                  fill="#1A1D23"
+                  fill="#16201B"
                 >
                   {node.name}
                 </text>
@@ -338,7 +338,7 @@ export default function TransitionSankey({
                   height={node.h}
                   rx={2}
                   fill={LULC_COLORS[node.name] || '#8CA0AA'}
-                  stroke="#1A1D23"
+                  stroke="#16201B"
                   strokeWidth={1}
                 />
                 <text
@@ -348,7 +348,7 @@ export default function TransitionSankey({
                   fontSize={9.5}
                   fontFamily="IBM Plex Sans, sans-serif"
                   fontWeight={600}
-                  fill="#1A1D23"
+                  fill="#16201B"
                 >
                   {node.name}
                 </text>
@@ -357,7 +357,7 @@ export default function TransitionSankey({
           </g>
         </svg>
 
-        <div className="px-4 py-2 bg-[#F4F1E8] border-t border-[#D8D5CA] flex items-center justify-between text-[11px] text-[#69706A] font-mono">
+        <div className="px-4 py-2 bg-[#F4F5F3] border-t border-[#D9DDD8] flex items-center justify-between text-[11px] text-[#5E6963] font-mono">
           <span>Active Flow Volume: {totalArea.toLocaleString()} ha</span>
           <span>Hover ribbon to inspect exact trajectory metrics</span>
         </div>
