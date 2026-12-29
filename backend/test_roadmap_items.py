@@ -12,6 +12,7 @@ with patch("gee_service.initialize_gee", return_value=True):
     from main import app
     from project_service import init_projects_db, save_project, get_project, list_projects, delete_project
     from jobs_service import job_manager
+    from pdf_service import class_key, generate_insights
     from storage import database
     from gee_service import embedding_year
     from classifier import parse_custom_training_fc, CLASS_NAME_TO_ID
@@ -32,6 +33,43 @@ class TestRoadmapItems(unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(job["result"], {"ok": True})
         self.assertEqual(self.client.get("/api/jobs/not-a-job").status_code, 404)
+
+    def test_pdf_briefing(self):
+        # Class names and fields exactly as the app sends them
+        body = {
+            "coords": [[-6.735, -7.79], [-6.755, -7.79], [-6.755, -7.81], [-6.735, -7.81], [-6.735, -7.79]],
+            "statistics": {
+                "Urban": {"area_ha": 312.0, "percentage": 64.0},
+                "Water": {"area_ha": 155.0, "percentage": 32.0},
+                "Agriculture": {"area_ha": 20.0, "percentage": 4.0},
+            },
+            "total_area_ha": 487.0,
+            "location_name": "Farms & <river>",
+            "sensor_label": "Landsat 8/9",
+            "scale_m": 30,
+            "confidence_mean": 90.2,
+        }
+        res = self.client.post("/api/export/pdf-briefing", json=body)
+        self.assertEqual(res.status_code, 200, res.text[:200])
+        self.assertTrue(res.content.startswith(b"%PDF"))
+
+        job_id = self.client.post("/api/jobs/submit/pdf-briefing", json=body).json()["job_id"]
+        for _ in range(100):
+            job = self.client.get(f"/api/jobs/{job_id}").json()
+            if job["status"] in ("completed", "failed"):
+                break
+            time.sleep(0.02)
+        self.assertEqual(job["status"], "completed", job["error"])
+
+    def test_pdf_insights_use_the_app_class_names(self):
+        found = {i["category"]: i["text"] for i in generate_insights({
+            "Urban": {"area_ha": 312.0, "percentage": 64.0}, "Water": {"area_ha": 155.0, "percentage": 32.0},
+        })}
+        self.assertIn("64.0%", found["Mostly built-up"])
+        self.assertIn("155.0 ha", found["Water and wetland"])
+        self.assertEqual(class_key("Bare Land"), "bare")
+        self.assertEqual(class_key("Snow/Ice"), "snow_and_ice")
+        self.assertIsNone(class_key("Mangrove farm"))
 
     def test_embeddings_only_for_about_a_year(self):
         self.assertEqual(embedding_year("2024-01-01", "2024-12-31"), 2024)

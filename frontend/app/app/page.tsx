@@ -1312,7 +1312,11 @@ export default function Home() {
           cloud_cover: cloudCover,
           model_type: modelType,
           cloud_mask_type: cloudMaskType,
-          location_name: selectedLocation?.label || areaName
+          location_name: selectedLocation?.label || areaName,
+          sensor_label: sensorLabel,
+          model_label: MODEL_LABELS[modelType],
+          scale_m: resultMeta?.scale_m,
+          confidence_mean: confidence?.mean
         })
       });
 

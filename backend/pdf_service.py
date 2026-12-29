@@ -3,6 +3,7 @@ import os
 import logging
 import datetime
 from typing import List, Dict, Any, Optional
+from xml.sax.saxutils import escape
 
 try:
     from reportlab.lib.pagesizes import letter, A4
@@ -12,13 +13,13 @@ try:
     )
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.graphics.shapes import Drawing, Rect, String, Group, Circle
-    from reportlab.graphics.charts.piecharts import Pie
     REPORTLAB_AVAILABLE = True
 except ImportError:
     REPORTLAB_AVAILABLE = False
 
 import ee
 from gee_service import initialize_gee
+from classifier import CLASS_NAME_TO_ID, LULC_CLASSES
 
 logger = logging.getLogger(__name__)
 
@@ -35,17 +36,20 @@ LULC_PALETTE = {
     "snow_and_ice": "#B39FE1",
 }
 
-CLASS_DISPLAY_NAMES = {
-    "water": "Water Body",
-    "trees": "Trees & Forest Canopy",
-    "grass": "Grassland / Pasture",
-    "flooded_vegetation": "Flooded / Wetland",
-    "crops": "Cropland / Agriculture",
-    "shrub_and_scrub": "Shrub & Scrubland",
-    "built": "Built-Up / Urban Surface",
-    "bare": "Bare Soil / Rock Exposure",
-    "snow_and_ice": "Snow & Ice",
-}
+# In the order of the classifier's class ids
+CLASS_KEYS = list(LULC_PALETTE)
+
+
+def class_key(name: str) -> Optional[str]:
+    """The palette key for a class, given the app's name for it ("Urban") or the key itself ("built")."""
+    if name in LULC_PALETTE:
+        return name
+    class_id = CLASS_NAME_TO_ID.get(str(name).lower().strip())
+    return CLASS_KEYS[class_id] if class_id is not None else None
+
+
+def degrees(lat: float, lng: float) -> str:
+    return f"{abs(lat):.4f}&deg; {'N' if lat >= 0 else 'S'}, {abs(lng):.4f}&deg; {'E' if lng >= 0 else 'W'}"
 
 
 def compute_aoi_bounds(coords: List[List[float]]) -> Dict[str, float]:
@@ -56,8 +60,8 @@ def compute_aoi_bounds(coords: List[List[float]]) -> Dict[str, float]:
     lats = [pt[1] for pt in coords]
     min_lng, max_lng = min(lngs), max(lngs)
     min_lat, max_lat = min(lats), max(lats)
-    centroid_lat = sum(lats) / len(lats)
-    centroid_lng = sum(lngs) / len(lngs)
+    centroid_lat = (min_lat + max_lat) / 2
+    centroid_lng = (min_lng + max_lng) / 2
     return {
         "min_lng": min_lng,
         "max_lng": max_lng,
@@ -68,98 +72,43 @@ def compute_aoi_bounds(coords: List[List[float]]) -> Dict[str, float]:
     }
 
 
-def generate_risk_assessment_insights(
-    stats: Dict[str, Any],
-    total_area_ha: float
-) -> List[Dict[str, str]]:
-    """
-    Synthesizes automated ecological, urban sprawl, and conservation risk bullet points
-    from land cover distribution data.
-    """
+def generate_insights(stats: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Plain statements the land cover shares support, with what to check next."""
+    pct: Dict[str, float] = {}
+    area: Dict[str, float] = {}
+    for name, c in stats.items():
+        key = class_key(name)
+        if key:
+            pct[key] = pct.get(key, 0.0) + c.get("percentage", 0.0)
+            area[key] = area.get(key, 0.0) + c.get("area_ha", 0.0)
+    built, trees, bare = (pct.get(k, 0.0) for k in ("built", "trees", "bare"))
+    wet = pct.get("water", 0.0) + pct.get("flooded_vegetation", 0.0)
+    vegetation = sum(pct.get(k, 0.0) for k in ("trees", "grass", "shrub_and_scrub", "flooded_vegetation"))
+    farmed_or_built = built + pct.get("crops", 0.0)
+
     insights = []
-    
-    # Extract class percentages
-    built_pct = stats.get("built", {}).get("percentage", 0.0)
-    trees_pct = stats.get("trees", {}).get("percentage", 0.0)
-    water_pct = stats.get("water", {}).get("percentage", 0.0)
-    bare_pct = stats.get("bare", {}).get("percentage", 0.0)
-    crops_pct = stats.get("crops", {}).get("percentage", 0.0)
-    grass_pct = stats.get("grass", {}).get("percentage", 0.0)
+    def add(category: str, color: str, text: str):
+        insights.append({"category": category, "color": color, "text": text})
 
-    natural_pct = trees_pct + grass_pct + stats.get("shrub_and_scrub", {}).get("percentage", 0.0) + stats.get("flooded_vegetation", {}).get("percentage", 0.0)
-    anthropogenic_pct = built_pct + crops_pct
-
-    # 1. Urban Sprawl / Impervious Surface Risk
-    if built_pct >= 35.0:
-        insights.append({
-            "category": "High Urban Sprawl & Runoff Vulnerability",
-            "level": "Alert",
-            "color": "#C0392B",
-            "text": f"Built-up and impervious structures cover {built_pct:.1f}% of the territory. High runoff coefficient and localized heat-island effect expected during peak storm events."
-        })
-    elif built_pct >= 15.0:
-        insights.append({
-            "category": "Moderate Anthropogenic Expansion",
-            "level": "Caution",
-            "color": "#D35400",
-            "text": f"Urban/developed land accounts for {built_pct:.1f}% of the AOI. Infrastructure encroachment into peripheral natural buffer zones should be monitored."
-        })
+    if built >= 35.0:
+        add("Mostly built-up", "#C0392B", f"Built-up land covers {built:.1f}% of the area. Hard surfaces shed rain quickly, so check drainage and flood risk.")
+    elif built >= 15.0:
+        add("Partly built-up", "#D35400", f"Built-up land covers {built:.1f}% of the area. Compare with an earlier date to see whether it is spreading.")
     else:
-        insights.append({
-            "category": "Low Urban Footprint",
-            "level": "Positive",
-            "color": "#27AE60",
-            "text": f"Minimal impervious surface ({built_pct:.1f}%). Low artificial fragmentation with intact ecological corridors."
-        })
-
-    # 2. Forest Canopy & Biodiversity
-    if trees_pct >= 40.0:
-        insights.append({
-            "category": "Dense Forest & High Carbon Sequestration",
-            "level": "Positive",
-            "color": "#27AE60",
-            "text": f"Tree canopy represents {trees_pct:.1f}% ({stats.get('trees', {}).get('area_ha', 0):.1f} ha). Significant carbon sink and watershed protection."
-        })
-    elif trees_pct < 10.0 and natural_pct > 25.0:
-        insights.append({
-            "category": "Canopy Deficit / Woodland Vulnerability",
-            "level": "Caution",
-            "color": "#E67E22",
-            "text": f"Tree cover is constrained at {trees_pct:.1f}%. Reforestation or agroforestry intervention recommended to prevent soil degradation."
-        })
-
-    # 3. Water Resource & Wetland Resilience
-    if water_pct >= 10.0 or stats.get("flooded_vegetation", {}).get("percentage", 0.0) >= 5.0:
-        wetland_ha = stats.get("water", {}).get("area_ha", 0) + stats.get("flooded_vegetation", {}).get("area_ha", 0)
-        insights.append({
-            "category": "Significant Hydrological Footprint",
-            "level": "Neutral",
-            "color": "#2980B9",
-            "text": f"Open water and wetland zones encompass {wetland_ha:.1f} ha. Riparian buffer enforcement is critical to preserve aquatic biodiversity and water quality."
-        })
-
-    # 4. Bare Ground / Soil Erosion Vulnerability
-    if bare_pct >= 20.0:
-        insights.append({
-            "category": "High Bare Soil & Erosion Susceptibility",
-            "level": "Alert",
-            "color": "#C0392B",
-            "text": f"Exposed bare ground represents {bare_pct:.1f}% of the area. High vulnerability to wind deflation and topsoil wash-out during intense precipitation."
-        })
-
-    # 5. Natural vs Anthropogenic Balance
-    insights.append({
-        "category": "Ecological Balance Summary",
-        "level": "Summary",
-        "color": "#34495E",
-        "text": f"Natural vegetation & water bodies comprise {natural_pct:.1f}% of the territory, compared to {anthropogenic_pct:.1f}% human-modified footprint (ratio: {natural_pct / (anthropogenic_pct or 0.1):.1f}:1)."
-    })
-
+        add("Little built-up land", "#27AE60", f"Built-up land covers {built:.1f}% of the area.")
+    if trees >= 40.0:
+        add("Large tree cover", "#27AE60", f"Trees cover {trees:.1f}% of the area ({area.get('trees', 0.0):,.1f} ha).")
+    if wet >= 10.0 or pct.get("flooded_vegetation", 0.0) >= 5.0:
+        wet_ha = area.get("water", 0.0) + area.get("flooded_vegetation", 0.0)
+        add("Water and wetland", "#2980B9", f"Water and wetland cover {wet:.1f}% of the area ({wet_ha:,.1f} ha). Their extent changes with the season.")
+    if bare >= 20.0:
+        add("Large bare areas", "#C0392B", f"Bare ground covers {bare:.1f}% of the area. Check exposed slopes for erosion.")
+    add("Overall balance", "#34495E", f"Natural vegetation covers {vegetation:.1f}% of the area, and farmed or built-up land {farmed_or_built:.1f}%.")
     return insights
 
 
 def generate_executive_pdf(
-    aoi_coords: List[List[float]],
+    coords: List[List[float]],
     statistics: Dict[str, Any],
     total_area_ha: float,
     start_date: str,
@@ -168,12 +117,15 @@ def generate_executive_pdf(
     model_type: str = "random_forest",
     cloud_mask_type: str = "both",
     seasonal_filter: str = "all",
-    location_name: Optional[str] = None
+    location_name: Optional[str] = None,
+    sensor_label: Optional[str] = None,
+    model_label: Optional[str] = None,
+    scale_m: Optional[int] = None,
+    confidence_mean: Optional[float] = None
 ) -> bytes:
     """
-    Generates a commercial-grade, multi-page vector PDF executive briefing report
-    summarizing land cover classification, geodetic parameters, remote sensing metadata,
-    and automated ecological risk assessment.
+    Makes the PDF briefing: where the area is, how it was measured, its land cover and what
+    to check next.
     """
     if not REPORTLAB_AVAILABLE:
         raise RuntimeError("ReportLab is not installed on this server. Please install reportlab to generate executive PDF briefings.")
@@ -242,17 +194,20 @@ def generate_executive_pdf(
         textColor=colors.HexColor('#1A1C16')
     )
 
+    number = ParagraphStyle('Number', parent=meta_val, alignment=2)
+    number_label = ParagraphStyle('NumberLabel', parent=meta_label, alignment=2)
+
     story = []
 
     # 1. Header Banner & Executive Branding
     brand_table_data = [
         [
-            Paragraph("<b>GEOCLASS AI</b> &middot; SATELLITE INTELLIGENCE", subtitle_style),
-            Paragraph(f"REPORT DATE: {datetime.datetime.now().strftime('%b %d, %Y')}", ParagraphStyle('RightMeta', parent=subtitle_style, alignment=2))
+            Paragraph("<b>GeoClass</b>", subtitle_style),
+            Paragraph(f"{datetime.datetime.now().strftime('%b %d, %Y')}", ParagraphStyle('RightMeta', parent=subtitle_style, alignment=2))
         ],
         [
-            Paragraph("Executive Land Cover & Environmental Briefing", title_style),
-            Paragraph(f"DOC ID: GC-{datetime.datetime.now().strftime('%Y%m%d')}-{abs(hash(str(aoi_coords[:2]))) % 10000:04d}", ParagraphStyle('RightMeta2', parent=subtitle_style, alignment=2))
+            Paragraph("Land cover briefing", title_style),
+            ''
         ]
     ]
     brand_table = Table(brand_table_data, colWidths=[380, 160])
@@ -265,27 +220,30 @@ def generate_executive_pdf(
     story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#7FA35C'), spaceAfter=8, spaceBefore=4))
 
     # 2. Geodetic Overview & Remote Sensing Stamp (Two-column layout)
-    bounds = compute_aoi_bounds(aoi_coords)
+    bounds = compute_aoi_bounds(coords)
     total_km2 = total_area_ha / 100.0
 
     masking_labels = {
-        "both": "SCL & QA60 Dual (Strict)",
-        "scl": "Scene Classification (SCL)",
-        "qa60": "Bitmask (QA60)",
-        "none": "Off (Raw Reflectance)"
+        "both": "SCL and QA60",
+        "scl": "Scene classification (SCL)",
+        "qa60": "QA60",
+        "none": "Off"
     }
+    is_landsat = "landsat" in (sensor_label or "").lower()
+    cloud_filter = "Landsat QA_PIXEL" if is_landsat else masking_labels.get(cloud_mask_type, cloud_mask_type)
     seasonal_labels = {
-        "all": "All Months (Annual)",
-        "dry": "Dry Season (Low Cloud)",
-        "wet": "Wet / Green Season"
+        "all": "All months",
+        "dry": "Dry season",
+        "wet": "Wet season"
     }
 
     geo_info = [
-        [Paragraph("<b>AOI Centroid:</b>", meta_label), Paragraph(f"{bounds['centroid_lat']:.4f}&deg; N, {bounds['centroid_lng']:.4f}&deg; E", meta_val)],
-        [Paragraph("<b>Bounding Box:</b>", meta_label), Paragraph(f"[{bounds['min_lng']:.3f}, {bounds['min_lat']:.3f}] to [{bounds['max_lng']:.3f}, {bounds['max_lat']:.3f}]", meta_val)],
-        [Paragraph("<b>Surface Area:</b>", meta_label), Paragraph(f"<b>{total_area_ha:,.1f} ha</b> ({total_km2:,.2f} km&sup2;)", meta_val)],
-        [Paragraph("<b>CRS / Datum:</b>", meta_label), Paragraph("WGS 84 / EPSG:4326", meta_val)],
-        [Paragraph("<b>Target Location:</b>", meta_label), Paragraph(location_name or "Custom Region of Interest", meta_val)],
+        [Paragraph("Centre", meta_label), Paragraph(degrees(bounds['centroid_lat'], bounds['centroid_lng']), meta_val)],
+        [Paragraph("South-west", meta_label), Paragraph(degrees(bounds['min_lat'], bounds['min_lng']), meta_val)],
+        [Paragraph("North-east", meta_label), Paragraph(degrees(bounds['max_lat'], bounds['max_lng']), meta_val)],
+        [Paragraph("Area", meta_label), Paragraph(f"<b>{total_area_ha:,.1f} ha</b> ({total_km2:,.2f} km&sup2;)", meta_val)],
+        [Paragraph("Coordinates", meta_label), Paragraph("WGS 84 (EPSG:4326)", meta_val)],
+        [Paragraph("Place", meta_label), Paragraph(escape(location_name or "Drawn area"), meta_val)],
     ]
     geo_table = Table(geo_info, colWidths=[85, 175])
     geo_table.setStyle(TableStyle([
@@ -295,12 +253,12 @@ def generate_executive_pdf(
     ]))
 
     sensor_info = [
-        [Paragraph("<b>Sensor / Sat:</b>", meta_label), Paragraph("Copernicus Sentinel-2 (MSI L2A)", meta_val)],
-        [Paragraph("<b>Spectral Res:</b>", meta_label), Paragraph("10m Ground Sampling Distance", meta_val)],
-        [Paragraph("<b>Date Window:</b>", meta_label), Paragraph(f"{start_date} &rarr; {end_date}", meta_val)],
-        [Paragraph("<b>Cloud Masking:</b>", meta_label), Paragraph(f"{masking_labels.get(cloud_mask_type, cloud_mask_type)} (&le;{cloud_cover:.0f}%)", meta_val)],
-        [Paragraph("<b>Seasonality:</b>", meta_label), Paragraph(f"{seasonal_labels.get(seasonal_filter, seasonal_filter)}", meta_val)],
-        [Paragraph("<b>Model Engine:</b>", meta_label), Paragraph("Supervised RF & Dynamic World v1", meta_val)],
+        [Paragraph("Imagery", meta_label), Paragraph(escape(sensor_label or "Sentinel-2"), meta_val)],
+        [Paragraph("Measured at", meta_label), Paragraph(f"{scale_m} m per pixel" if scale_m else "Not recorded", meta_val)],
+        [Paragraph("Period", meta_label), Paragraph(f"{escape(start_date)} to {escape(end_date)}", meta_val)],
+        [Paragraph("Cloud removal", meta_label), Paragraph(f"{escape(cloud_filter)}, scenes up to {cloud_cover:.0f}% cloud", meta_val)],
+        [Paragraph("Season", meta_label), Paragraph(escape(seasonal_labels.get(seasonal_filter, seasonal_filter)), meta_val)],
+        [Paragraph("Method", meta_label), Paragraph(escape(model_label or model_type.replace("_", " ").capitalize()), meta_val)],
     ]
     sensor_table = Table(sensor_info, colWidths=[85, 175])
     sensor_table.setStyle(TableStyle([
@@ -311,8 +269,8 @@ def generate_executive_pdf(
 
     meta_grid = Table([
         [
-            Paragraph("<b>GEODETIC BOUNDS & SPATIAL EXTENT</b>", h2_style),
-            Paragraph("<b>REMOTE SENSING & ALGORITHMIC STAMP</b>", h2_style)
+            Paragraph("Where", h2_style),
+            Paragraph("How it was measured", h2_style)
         ],
         [geo_table, sensor_table]
     ], colWidths=[265, 275])
@@ -327,15 +285,15 @@ def generate_executive_pdf(
     story.append(Spacer(1, 10))
 
     # 3. Land Cover Distribution Breakdown & Vector Chart
-    story.append(Paragraph("<b>LAND COVER CLASSIFICATION BREAKDOWN</b>", h2_style))
+    story.append(Paragraph("Land cover", h2_style))
 
     # Build Class Distribution Table Data
     table_headers = [
-        Paragraph("<b>Class Name</b>", meta_label),
-        Paragraph("<b>Area (ha)</b>", meta_label),
-        Paragraph("<b>Area (km&sup2;)</b>", meta_label),
-        Paragraph("<b>Coverage (%)</b>", meta_label),
-        Paragraph("<b>Distribution Bar</b>", meta_label)
+        Paragraph("Class", meta_label),
+        Paragraph("Hectares", number_label),
+        Paragraph("km&sup2;", number_label),
+        Paragraph("Share", number_label),
+        Paragraph("", meta_label)
     ]
     table_rows = [table_headers]
 
@@ -346,25 +304,22 @@ def generate_executive_pdf(
         reverse=True
     )
 
-    chart_data = []
-    chart_labels = []
-    chart_colors = []
-
-    for class_key, c_data in sorted_classes:
-        name = CLASS_DISPLAY_NAMES.get(class_key, c_data.get("name", class_key))
+    for raw_name, c_data in sorted_classes:
+        key = class_key(raw_name)
+        name = escape(LULC_CLASSES[CLASS_KEYS.index(key)] if key else str(raw_name))
         area_ha = c_data.get("area_ha", 0.0)
         pct = c_data.get("percentage", 0.0)
         area_km2 = area_ha / 100.0
-        hex_color = LULC_PALETTE.get(class_key, "#7F8C8D")
+        hex_color = LULC_PALETTE.get(key, "#7F8C8D")
 
         # Color dot + Class name
         class_cell = Paragraph(
             f'<font color="{hex_color}">&block;</font>&nbsp;<b>{name}</b>',
             body_style
         )
-        ha_cell = Paragraph(f"{area_ha:,.1f}", meta_val)
-        km2_cell = Paragraph(f"{area_km2:,.2f}", meta_val)
-        pct_cell = Paragraph(f"<b>{pct:.1f}%</b>", meta_val)
+        ha_cell = Paragraph(f"{area_ha:,.1f}", number)
+        km2_cell = Paragraph(f"{area_km2:,.2f}", number)
+        pct_cell = Paragraph(f"<b>{pct:.1f}%</b>", number)
 
         # Vector distribution mini bar
         bar_d = Drawing(120, 8)
@@ -373,11 +328,6 @@ def generate_executive_pdf(
         bar_d.add(Rect(0, 1, bar_width, 6, fillColor=colors.HexColor(hex_color), strokeColor=None))
 
         table_rows.append([class_cell, ha_cell, km2_cell, pct_cell, bar_d])
-
-        if pct >= 1.0:
-            chart_data.append(pct)
-            chart_labels.append(f"{name.split(' ')[0]} ({pct:.0f}%)")
-            chart_colors.append(colors.HexColor(hex_color))
 
     lulc_table = Table(table_rows, colWidths=[170, 75, 75, 75, 145])
     lulc_table.setStyle(TableStyle([
@@ -391,35 +341,14 @@ def generate_executive_pdf(
     story.append(lulc_table)
     story.append(Spacer(1, 10))
 
-    # 4. Vector Land Cover Pie Chart
-    if len(chart_data) >= 2:
-        pie_d = Drawing(540, 110)
-        pc = Pie()
-        pc.x = 210
-        pc.y = 5
-        pc.width = 100
-        pc.height = 100
-        pc.data = chart_data
-        pc.labels = chart_labels
-        for i, color_obj in enumerate(chart_colors):
-            pc.slices[i].fillColor = color_obj
-            pc.slices[i].strokeColor = colors.white
-            pc.slices[i].strokeWidth = 0.75
-            pc.slices[i].labelRadius = 1.15
-            pc.slices[i].fontName = 'Helvetica'
-            pc.slices[i].fontSize = 7
-        pie_d.add(pc)
-        story.append(pie_d)
-        story.append(Spacer(1, 8))
-
-    # 5. Automated Ecological & Risk Assessment Insights
-    story.append(Paragraph("<b>AUTOMATED ENVIRONMENTAL & SPATIAL RISK ANALYSIS</b>", h2_style))
-    risk_insights = generate_risk_assessment_insights(statistics, total_area_ha)
+    # 4. What stands out
+    story.append(Paragraph("What stands out", h2_style))
+    risk_insights = generate_insights(statistics)
 
     risk_table_rows = []
     for insight in risk_insights:
         badge = Paragraph(
-            f'<b><font color="{insight["color"]}">&bull; {insight["category"].upper()}</font></b>',
+            f'<b><font color="{insight["color"]}">{insight["category"]}</font></b>',
             meta_label
         )
         desc = Paragraph(insight["text"], body_style)
@@ -435,11 +364,12 @@ def generate_executive_pdf(
     story.append(risk_table)
     story.append(Spacer(1, 12))
 
-    # 6. Compliance & Certification Footer
+    # 5. How far to trust it
+    confidence = f"The classifier's average confidence here was {confidence_mean:.0f}%, which is not the same as accuracy. " if confidence_mean is not None else ""
     footer_text = (
-        "<b>CERTIFICATION & AUDIT TRAIL:</b> This briefing document was autonomously compiled by the GeoClass "
-        "Geospatial AI Engine via Google Earth Engine API integration. Satellite reflectance values adhere to ESA Sentinel-2 "
-        "Harmonized L2A surface standards with QA60/SCL atmospheric screening. Suitable for official planning and commercial review."
+        f"<b>These are estimates.</b> {confidence}Land cover was classified automatically from satellite images. "
+        "Grass, shrub and wetland are often confused. Check important places against recent imagery or on the ground "
+        "before relying on the figures. Made with GeoClass and Google Earth Engine."
     )
     story.append(HRFlowable(width="100%", thickness=0.75, color=colors.HexColor('#B8C2B0'), spaceAfter=4, spaceBefore=4))
     story.append(Paragraph(footer_text, ParagraphStyle('Footer', parent=body_style, fontSize=7, leading=9, textColor=colors.HexColor('#707567'))))
