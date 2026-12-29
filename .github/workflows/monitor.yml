@@ -1,0 +1,30 @@
+# Checks monitored areas every hour. The server decides which ones are due, so most runs
+# do nothing. Needs MONITOR_CRON_TOKEN: the same random value as a repository secret here
+# and as an environment variable on the server.
+name: Area monitoring
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: area-monitoring
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the areas that are due
+        env:
+          TOKEN: ${{ secrets.MONITOR_CRON_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::MONITOR_CRON_TOKEN is not set, so scheduled monitoring is off."
+            exit 0
+          fi
+          curl -sS --fail-with-body --max-time 540 -X POST \
+            -H "X-Monitor-Token: $TOKEN" https://geoclass.fastapicloud.dev/api/monitors/run-due

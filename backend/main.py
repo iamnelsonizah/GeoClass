@@ -5,25 +5,29 @@ import base64
 import requests
 import logging
 import math
+import secrets
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from datetime import date
 from typing import List, Dict, Any, Optional
-from fastapi import FastAPI, HTTPException, status, Response, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, status, Response, Request
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 import ee
 
-from gee_service import initialize_gee, get_s2_composite, get_s1_sar_composite, get_dynamic_world_composite, get_map_tile_url, add_ndvi
+from gee_service import initialize_gee, get_s2_composite, get_s1_sar_composite, get_dynamic_world_composite, get_dynamic_world_confidence, get_map_tile_url, add_ndvi
 from classifier import (
     train_and_classify_gee,
     train_and_classify_deep_learning_gee,
     get_precomputed_statistics,
     LULC_PALETTE,
-    LULC_CLASSES
+    LULC_CLASSES,
+    CONFIDENCE_VIS
 )
 from ai_service import (
     perform_sam_smart_select,
@@ -59,6 +63,8 @@ from stac_service import (
 from climate_service import (
     get_era5_climate_context
 )
+import monitor_service as monitors
+from monitor_service import MonitorError
 from project_service import (
     save_project,
     get_project,
@@ -311,6 +317,7 @@ def startup_event():
     success = initialize_gee()
     if not success:
         logger.error("Could not initialize Earth Engine on startup. API requests may fail until configured.")
+    monitors.start_background_checks()
 
 # Pydantic Schemas
 class AOIRequest(BaseModel):
@@ -339,6 +346,11 @@ class AOIRequest(BaseModel):
         validate_aoi_area_limit(self.coords)
         return self
 
+class Correction(BaseModel):
+    lng: float = Field(..., ge=-180, le=180)
+    lat: float = Field(..., ge=-90, le=90)
+    class_id: int = Field(..., ge=0, le=8, description="Correct class, 0-8 (see LULC_CLASSES)")
+
 class ClassifyRequest(AOIRequest):
     num_trees: int = Field(100, description="Number of decision trees for Random Forest")
     sample_points: int = Field(150, description="Number of sample pixels to extract per class for training")
@@ -349,6 +361,17 @@ class ClassifyRequest(AOIRequest):
         None,
         description="Optional GeoJSON FeatureCollection containing ground-truth training points or polygons with 'label' or 'class_name' properties"
     )
+    corrections: Optional[List[Correction]] = Field(
+        None,
+        max_length=200,
+        description="Spots the user has relabelled. They are added to the training samples, unlike custom_training_data, which replaces them."
+    )
+
+    @model_validator(mode="after")
+    def corrections_need_training(self):
+        if self.corrections and self.model_type == "dynamic_world":
+            raise ValueError("Dynamic World is a finished map and cannot learn from corrections. Choose a Random Forest model.")
+        return self
 
 class STACSearchRequest(BaseModel):
     coords: List[List[float]] = Field(
@@ -420,6 +443,8 @@ class QualityAssessmentRequest(BaseModel):
         20.0, 
         description="Max cloud cover percentage allowed"
     )
+    start_date: str = Field("2024-01-01", description="Start date YYYY-MM-DD")
+    end_date: str = Field("2024-12-31", description="End date YYYY-MM-DD")
 
     @model_validator(mode="after")
     def validate_quality_aoi(self):
@@ -474,6 +499,22 @@ class ProjectSaveRequest(BaseModel):
     layer_state: Dict[str, Any] = Field(..., description="UI layer configuration (sensor, dates, model, opacities, etc.)")
     project_id: Optional[str] = Field(None, description="Existing project ID to update, if any")
     end_location: Optional[str] = Field(None, description="Human readable name or address of the end location")
+
+class MonitorCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    coords: List[List[float]] = Field(..., min_length=3, max_length=2000, description="Area as [[lng, lat], ...]")
+    cadence: str = Field("monthly", description="'weekly' or 'monthly'")
+    limits: Dict[str, float] = Field(..., description="Percent change that raises an alert, per class: Forest, Water, Urban")
+    email: Optional[str] = Field(None, max_length=200, pattern=r"^[^@\s<>\",;]+@[^@\s<>\",;]+\.[^@\s<>\",;]+$")
+
+    @model_validator(mode="after")
+    def close_and_check_ring(self):
+        if any(len(p) < 2 or not (-180 <= p[0] <= 180 and -90 <= p[1] <= 90) for p in self.coords):
+            raise ValueError("coords must be [lng, lat] pairs")
+        validate_aoi_area_limit(self.coords)
+        if self.coords[0] != self.coords[-1]:
+            self.coords = self.coords + [self.coords[0]]
+        return self
 
 class SpectralAnalyzeRequest(AOIRequest):
     pass
@@ -659,14 +700,67 @@ def get_s2_map_id(payload: AOIRequest):
             detail=detail_msg
         )
 
+def build_classification(payload: ClassifyRequest, aoi: ee.Geometry, with_stats: bool = True):
+    """
+    Classifies `aoi` exactly as `payload` asks and returns (label image, details). The map,
+    the downloads and the comparison all come through here, so they always agree.
+    """
+    dw_labels = get_dynamic_world_composite(aoi, payload.start_date, payload.end_date)
+
+    if payload.model_type == "dynamic_world":
+        confidence = get_dynamic_world_confidence(aoi, payload.start_date, payload.end_date)
+        details = get_precomputed_statistics(dw_labels, aoi, confidence) if with_stats else {}
+        details["confidence_image"] = confidence
+        details["training_source"] = "dynamic_world_labels"
+        return dw_labels, details
+
+    sar_composite = None
+    if payload.use_sar_fusion:
+        try:
+            sar_composite = get_s1_sar_composite(aoi, payload.start_date, payload.end_date)
+        except Exception as sar_err:
+            logger.warning(f"Failed to fetch SAR composite for fusion: {sar_err}")
+
+    sensor = payload.sensor or "sentinel_2"
+    if sensor == "landsat":
+        optical = get_landsat_composite(
+            aoi=aoi, start_date=payload.start_date, end_date=payload.end_date, cloud_percentage=payload.cloud_cover
+        )["image"]
+    else:
+        optical = get_s2_composite(
+            aoi=aoi,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            cloud_percentage=payload.cloud_cover,
+            cloud_mask_type=payload.cloud_mask_type or "both",
+            mask_shadows=payload.mask_shadows if payload.mask_shadows is not None else True,
+            seasonal_filter=payload.seasonal_filter or "all"
+        )
+
+    train = train_and_classify_deep_learning_gee if payload.model_type == "deep_learning" else train_and_classify_gee
+    classified, details = train(
+        s2_composite=optical,
+        label_composite=dw_labels,
+        aoi=aoi,
+        num_trees=payload.num_trees,
+        sample_points=payload.sample_points,
+        sar_composite=sar_composite,
+        sensor=sensor,
+        custom_training_geojson=payload.custom_training_data,
+        corrections=[c.model_dump() for c in payload.corrections or []],
+        with_stats=with_stats
+    )
+    details["sar_fusion_active"] = sar_composite is not None
+    return classified, details
+
 @app.post("/api/gee/classify")
 def classify_aoi(payload: ClassifyRequest):
     """
     Runs LULC classification on the specified AOI.
-    - If model_type is 'random_forest', trains a Random Forest model on the fly using S2 bands and Dynamic World labels.
-    - If model_type is 'dynamic_world', returns the raw Dynamic World classification mode composite.
-    - If use_sar_fusion is True, ingests Sentinel-1 C-band SAR backscatter features (VV, VH, VV/VH ratio).
-    Returns the classified map tile URL along with land cover statistics.
+    - 'random_forest' trains a Random Forest on the fly from Dynamic World labels.
+    - 'deep_learning' does the same with neighbourhood texture features and a majority filter.
+    - 'dynamic_world' returns Google's ready-made Dynamic World labels.
+    Returns map tiles for the classes and for per-pixel confidence, with areas per class.
     """
     if not initialize_gee():
         raise HTTPException(
@@ -676,68 +770,7 @@ def classify_aoi(payload: ClassifyRequest):
 
     try:
         aoi = coords_to_ee_geometry(payload.coords)
-        
-        # 1. Fetch Dynamic World labels
-        dw_labels = get_dynamic_world_composite(aoi, payload.start_date, payload.end_date)
-
-        # 2. Optional Sentinel-1 SAR fusion
-        sar_composite = None
-        if payload.use_sar_fusion:
-            try:
-                sar_composite = get_s1_sar_composite(aoi, payload.start_date, payload.end_date)
-                logger.info("Successfully fetched Sentinel-1 SAR composite for multi-sensor fusion.")
-            except Exception as sar_err:
-                logger.warning(f"Failed to fetch SAR composite for fusion: {sar_err}")
-        
-        sensor_choice = payload.sensor or "sentinel_2"
-
-        if payload.model_type == "dynamic_world":
-            # Use precomputed Dynamic World composite directly
-            classified_image = dw_labels
-            stats = get_precomputed_statistics(dw_labels, aoi)
-        else:
-            # Fetch optical imagery based on sensor selection
-            if sensor_choice == "landsat":
-                landsat_res = get_landsat_composite(
-                    aoi=aoi,
-                    start_date=payload.start_date,
-                    end_date=payload.end_date,
-                    cloud_percentage=payload.cloud_cover
-                )
-                optical_composite = landsat_res["image"]
-            else:
-                optical_composite = get_s2_composite(
-                    aoi=aoi,
-                    start_date=payload.start_date,
-                    end_date=payload.end_date,
-                    cloud_percentage=payload.cloud_cover,
-                    cloud_mask_type=payload.cloud_mask_type or "both",
-                    mask_shadows=payload.mask_shadows if payload.mask_shadows is not None else True,
-                    seasonal_filter=payload.seasonal_filter or "all"
-                )
-
-            if payload.model_type == "deep_learning":
-                classified_image, stats = train_and_classify_deep_learning_gee(
-                    s2_composite=optical_composite,
-                    label_composite=dw_labels,
-                    aoi=aoi,
-                    num_trees=payload.num_trees,
-                    sample_points=payload.sample_points,
-                    sar_composite=sar_composite,
-                    sensor=sensor_choice,
-                    custom_training_geojson=payload.custom_training_data
-                )
-            else:
-                classified_image, stats = train_and_classify_gee(
-                    s2_composite=optical_composite,
-                    label_composite=dw_labels,
-                    aoi=aoi,
-                    num_trees=payload.num_trees,
-                    sample_points=payload.sample_points,
-                    sar_composite=sar_composite,
-                    sensor=sensor_choice,
-                    custom_training_geojson=payload.custom_training_data
-                )
+        classified_image, stats = build_classification(payload, aoi)
 
         # Visual params for LULC classes
         vis_params = {
@@ -746,18 +779,27 @@ def classify_aoi(payload: ClassifyRequest):
             'palette': LULC_PALETTE
         }
         
-        tile_url = get_map_tile_url(classified_image, vis_params)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            label_tiles = pool.submit(get_map_tile_url, classified_image, vis_params)
+            confidence_tiles = pool.submit(get_map_tile_url, stats["confidence_image"].clip(aoi), CONFIDENCE_VIS)
+            tile_url, confidence_tile_url = label_tiles.result(), confidence_tiles.result()
 
         return {
             "tile_url": tile_url,
+            "confidence_tile_url": confidence_tile_url,
+            "confidence": stats.get("confidence"),
             "statistics": stats["classes"],
             "total_area_ha": stats["total_area_ha"],
+            "scale_m": stats["scale_m"],
             "model_used": payload.model_type,
-            "sensor_used": sensor_choice,
-            "sar_fusion_active": payload.use_sar_fusion and (sar_composite is not None),
-            "training_source": stats.get("training_source", "dynamic_world_stratified"),
-            "sample_count": stats.get("sample_count", payload.sample_points),
-            "training_accuracy": stats.get("training_accuracy")
+            "sensor_used": payload.sensor or "sentinel_2",
+            "sar_fusion_active": stats.get("sar_fusion_active", False),
+            "training_source": stats["training_source"],
+            "sample_count": stats.get("sample_count"),
+            "validation_accuracy": stats.get("validation_accuracy"),
+            "validation_samples": stats.get("validation_samples"),
+            "corrections_used": stats.get("corrections_used", 0),
+            "corrections_matched": stats.get("corrections_matched")
         }
 
     except Exception as e:
@@ -820,39 +862,8 @@ def get_download_link(payload: DownloadRequest):
 
         api_key = os.getenv("GEE_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
-        # 2. Build classified image layer
-        dw_labels = get_dynamic_world_composite(aoi, payload.start_date, payload.end_date)
-        
-        if payload.model_type == "dynamic_world":
-            classified_image = dw_labels
-        elif payload.model_type == "deep_learning":
-            s2_composite = get_s2_composite(
-                aoi=aoi,
-                start_date=payload.start_date,
-                end_date=payload.end_date,
-                cloud_percentage=payload.cloud_cover
-            )
-            classified_image, _ = train_and_classify_deep_learning_gee(
-                s2_composite=s2_composite,
-                label_composite=dw_labels,
-                aoi=aoi,
-                num_trees=payload.num_trees,
-                sample_points=payload.sample_points
-            )
-        else:
-            s2_composite = get_s2_composite(
-                aoi=aoi,
-                start_date=payload.start_date,
-                end_date=payload.end_date,
-                cloud_percentage=payload.cloud_cover
-            )
-            classified_image, _ = train_and_classify_gee(
-                s2_composite=s2_composite,
-                label_composite=dw_labels,
-                aoi=aoi,
-                num_trees=payload.num_trees,
-                sample_points=payload.sample_points
-            )
+        # 2. Build classified image layer, with the same settings as the map on screen
+        classified_image, _ = build_classification(payload, aoi, with_stats=False)
 
         # 3. GeoJSON Export (Comprehensive Vector Package with Coordinates, CRS, and Class Legend)
         if payload.export_format == "geojson":
@@ -1144,7 +1155,9 @@ def quality_assessment(payload: QualityAssessmentRequest):
     try:
         result = compute_ai_quality_metrics(
             aoi_coords=payload.coords,
-            cloud_percentage=payload.cloud_cover
+            cloud_percentage=payload.cloud_cover,
+            start_date=payload.start_date,
+            end_date=payload.end_date
         )
         return result
     except Exception as e:
@@ -1163,8 +1176,10 @@ def deep_change_detection(payload: DeepChangeRequest):
     try:
         result = compute_bitemporal_transition_matrix(
             aoi_coords=payload.coords,
-            target_stats=payload.target_stats,
-            baseline_stats=payload.baseline_stats
+            base_start=payload.baseline_start_date,
+            base_end=payload.baseline_end_date,
+            target_start=payload.target_start_date,
+            target_end=payload.target_end_date
         )
         return result
     except Exception as e:
@@ -1836,10 +1851,96 @@ def remove_project(project_id: str):
     return {"status": "success", "message": f"Project '{project_id}' removed."}
 
 
+# ==============================================================================
+# Monitored areas
+# ==============================================================================
+
+def monitor_owner(x_geoclass_key: Optional[str] = Header(None)) -> str:
+    """Whose monitored areas these are: the hash of a random key the visitor's browser keeps."""
+    try:
+        return monitors.owner_from_key(x_geoclass_key)
+    except MonitorError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
 
+def monitor_call(action, *args, **kwargs):
+    """Runs a monitoring action and turns its errors into readable replies."""
+    try:
+        return action(*args, **kwargs)
+    except MonitorError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 
+@app.get("/api/monitors", tags=["Monitoring"])
+def list_monitored_areas(owner: str = Depends(monitor_owner)):
+    """The caller's monitored areas with their recent checks, newest first."""
+    return {"monitors": monitors.list_monitors(owner), "email_available": monitors.email_available()}
 
 
+@app.post("/api/monitors", tags=["Monitoring"], status_code=status.HTTP_201_CREATED)
+def create_monitored_area(payload: MonitorCreateRequest, owner: str = Depends(monitor_owner)):
+    """Starts monitoring an area. The first check is due immediately."""
+    return monitor_call(
+        monitors.create_monitor, owner, payload.name, payload.coords,
+        calculate_aoi_area_ha(payload.coords), payload.cadence, payload.limits, payload.email
+    )
 
+
+@app.post("/api/monitors/run-due", tags=["Monitoring"])
+def run_due_monitors(x_monitor_token: Optional[str] = Header(None)):
+    """Checks every area that is due. For the scheduled job only; needs MONITOR_CRON_TOKEN."""
+    expected = os.getenv("MONITOR_CRON_TOKEN")
+    if not expected:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="MONITOR_CRON_TOKEN is not set on this server.")
+    if not secrets.compare_digest((x_monitor_token or "").encode(), expected.encode()):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wrong token.")
+    return monitors.run_due()
+
+
+@app.post("/api/monitors/{monitor_id}/run", tags=["Monitoring"])
+def run_monitored_area(monitor_id: str, owner: str = Depends(monitor_owner)):
+    """Checks one area now and returns it with the new result."""
+    return monitor_call(monitors.run_now, owner, monitor_id)
+
+
+@app.post("/api/monitors/{monitor_id}/seen", tags=["Monitoring"])
+def mark_monitored_area_seen(monitor_id: str, owner: str = Depends(monitor_owner)):
+    """Marks this area's alerts as read."""
+    monitor_call(monitors.mark_seen, owner, monitor_id)
+    return {"status": "success"}
+
+
+@app.delete("/api/monitors/{monitor_id}", tags=["Monitoring"])
+def delete_monitored_area(monitor_id: str, owner: str = Depends(monitor_owner)):
+    """Stops monitoring an area and removes its history."""
+    monitor_call(monitors.delete_monitor, owner, monitor_id)
+    return {"status": "success"}
+
+
+def email_page(message: str, form: str = "") -> HTMLResponse:
+    return HTMLResponse(f"""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>GeoClass alerts</title>
+<body style="margin:0;font:16px/1.5 system-ui,sans-serif;color:#16201b;background:#f4f5f3">
+<main style="max-width:28rem;margin:15vh auto;padding:0 1.25rem"><h1 style="font-size:1.375rem">GeoClass alerts</h1>
+<p>{message}</p>{form}</main></body></html>""")
+
+
+# Opening the link changes nothing by itself: mail scanners open links too, so the choice is a button.
+@app.get("/api/monitors/email/{token}", tags=["Monitoring"], response_class=HTMLResponse)
+def show_email_choice(token: str):
+    current = monitors.email_choice(token)
+    if current is None:
+        return email_page("This link is no longer in use. No emails will be sent.")
+    button = "padding:.6rem 1rem;margin-right:.5rem;font:inherit;border:1px solid #1e5a43;border-radius:4px;cursor:pointer;"
+    yes = "" if current else f'<button formaction="?choice=yes" style="{button}background:#1e5a43;color:#fff">Send me alerts</button>'
+    form = f'<form method="post">{yes}<button formaction="?choice=no" style="{button}background:#fff;color:#16201b">{"Stop these emails" if current else "No thanks"}</button></form>'
+    return email_page("Email this address when land cover changes in the monitored area?" if not current else "Alerts are on for this address.", form)
+
+
+@app.post("/api/monitors/email/{token}", tags=["Monitoring"], response_class=HTMLResponse)
+def save_email_choice(token: str, choice: str = "no"):
+    result = monitors.email_choice(token, accept=choice == "yes")
+    return email_page("Done. You will get an email when a limit is crossed." if result else "Done. No emails will be sent.")

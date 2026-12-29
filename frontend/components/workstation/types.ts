@@ -5,6 +5,32 @@ export interface ClassData {
   percentage: number;
 }
 
+export interface Confidence {
+  mean: number;
+  by_class: Record<string, number>;
+  histogram_ha: number[];
+  below_50_pct: number;
+}
+
+/** How a classification was made, as reported by the server */
+export interface ResultMeta {
+  scale_m?: number;
+  model_used?: string;
+  sample_count?: number;
+  training_source?: string;
+  validation_accuracy?: number | null;
+  validation_samples?: number | null;
+  corrections_used?: number;
+  corrections_matched?: number | null;
+}
+
+/** A spot the user relabelled. class_id is the index in LULC_CLASS_NAMES. */
+export interface Correction {
+  lng: number;
+  lat: number;
+  class_id: number;
+}
+
 export interface SavedArea {
   id: string;
   name: string;
@@ -29,15 +55,6 @@ export interface LocationSuggestion {
   lat: number;
   lng: number;
   type?: string;
-}
-
-export type InsightTone = 'positive' | 'warning' | 'critical' | 'neutral';
-
-export interface SmartInsight {
-  label: string;
-  value: string;
-  detail: string;
-  tone: InsightTone;
 }
 
 export const LULC_CLASS_NAMES = [

@@ -3,57 +3,9 @@
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/lib/AuthContext';
-import { 
-  Loader2, 
-  BarChart3, 
-  Download, 
-  AlertTriangle, 
-  CheckCircle, 
-  ShieldAlert, 
-  FileText,
-  Printer, 
-  ChevronDown, 
-  ChevronUp, 
-  ChevronLeft,
-  ChevronRight,
-  GripHorizontal,
-  Wrench,
-  Info, 
-  Upload, 
-  TrendingUp, 
-  TrendingDown, 
-  X, 
-  Satellite, 
-  Activity, 
-  Search, 
-  Ruler, 
-  StickyNote, 
-  Save,
-  Mountain,
-  History,
-  Columns2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  Layers,
-  Pentagon,
-  Trash2,
-  Database,
-  Eye,
-  EyeOff,
-  Target,
-  MoreVertical,
-  Box,
-  Network,
-  PlusSquare,
-  Folder,
-  Compass,
-  Calendar
-} from 'lucide-react';
-import DashboardCharts, { SpectralData } from '@/components/DashboardCharts';
-import { DraggableContainer } from '@/components/DraggableContainer';
+import { ChevronDown, Loader2, PanelLeftClose, PanelRightClose, Trash2, X } from 'lucide-react';
+import { SpectralData } from '@/components/DashboardCharts';
 import { SpectralInspectorPanel, SpectralPixelData } from '@/components/SpectralInspectorPanel';
 import { PixelTimelinePanel, PixelTimelineData } from '@/components/PixelTimelinePanel';
 import { ChangeDetectionPanel, ChangeDetectionData } from '@/components/ChangeDetectionPanel';
@@ -61,61 +13,52 @@ import { STACBrowserModal } from '@/components/STACBrowserModal';
 import { StudyAreaMapModal } from '@/components/StudyAreaMapModal';
 import { generateJupyterNotebook } from '@/lib/notebookGenerator';
 import { parseVectorFile } from '@/lib/vectorParsers';
+import { API_BASE } from '@/lib/apiBase';
+import { api } from '@/lib/api';
+import { coordinateSuggestion, searchPlaces } from '@/lib/places';
+import { formatLatLng, EXAMPLE_AREA, humanizeError } from '@/lib/geo';
 import { WorkstationHeader } from '@/components/workstation/WorkstationHeader';
-import { TelemetryBar } from '@/components/workstation/TelemetryBar';
-import { WorkstationToolstrip } from '@/components/workstation/WorkstationToolstrip';
+import { MAP_TOOLS, MapViewControls, WorkstationToolstrip, type MapTool } from '@/components/workstation/WorkstationToolstrip';
 import {
-  ClassData,
-  SavedArea,
-  MapNote,
-  LocationSuggestion,
-  SmartInsight,
-  LULC_CLASS_NAMES,
-  LULC_COLORS,
-  SAVED_AREAS,
+  ClassData, Confidence, Correction, LocationSuggestion, MapNote, ResultMeta, SavedArea, LULC_CLASS_NAMES, LULC_COLORS, SAVED_AREAS,
 } from '@/components/workstation/types';
 import CustomTrainingModal from '@/components/workstation/CustomTrainingModal';
-import ClimateContextCard, { ClimateContextData } from '@/components/workstation/ClimateContextCard';
+import { ClimateContextData } from '@/components/workstation/ClimateContextCard';
 import ProjectShareModal from '@/components/workstation/ProjectShareModal';
-import { API_BASE } from '@/lib/apiBase';
-import ProgressCard from '@/components/workstation/ProgressCard';
 import Notification from '@/components/workstation/Notification';
 import MobileBottomNav, { type MobilePanel } from '@/components/workstation/MobileBottomNav';
-import WorkflowSteps from '@/components/workstation/WorkflowSteps';
+import Dialog from '@/components/workstation/Dialog';
+import ResultsPanel, { DOWNLOAD_FORMATS, type DownloadFormat, type ExtraAnalysis } from '@/components/workstation/ResultsPanel';
+import LayersPanel from '@/components/workstation/LayersPanel';
+import ReportView from '@/components/workstation/ReportView';
+import CompareView from '@/components/workstation/CompareView';
+import MonitorPanel from '@/components/workstation/MonitorPanel';
+import CommandPalette, { type Command } from '@/components/workstation/CommandPalette';
+import Tour, { type TourPanel } from '@/components/workstation/Tour';
+import type { AnalysisStages } from '@/components/workstation/AnalysisProgress';
+import { hasUnseenAlert, useMonitors } from '@/components/workstation/useMonitors';
 import { useSavedWorkspaces } from '@/components/workstation/useSavedWorkspaces';
-import { formatLatLng, EXAMPLE_AREA, humanizeError } from '@/lib/geo';
-import {
-  MAX_AOI_HA,
-  VEGETATION_CLASSES,
-  calculateAOIArea,
-  formatHectares,
-  getYearFromDate,
-  getClassArea,
-  getSingleClassArea,
-  createBoundingBoxAOI,
-  parseCoordinateQuery,
-  getLocationZoom,
-  getConfidenceReview,
-  getTemporalChangeTone,
-} from '@/components/workstation/utils';
+import { MAX_AOI_HA, calculateAOIArea, createBoundingBoxAOI, getLocationZoom } from '@/components/workstation/utils';
+
+const SESSION_KEY = 'geoclass_active_session_state';
+const TOUR_KEY = 'geoclass_tour_done';
+const MODEL_LABELS = {
+  deep_learning: 'Random forest with texture',
+  random_forest: 'Random forest',
+  dynamic_world: 'Dynamic World, ready-made map',
+} as const;
 
 // Dynamically import the map component to avoid SSR errors with Leaflet
 const MapComponent = dynamic(() => import('@/components/MapComponent'), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-full flex flex-col items-center justify-center bg-[#12140F] text-[#8B8C7F]">
-      <div className="relative">
-        <div className="w-10 h-10 rounded-full border-2 border-[#35372E] border-t-[#7FA35C] animate-spin" />
-      </div>
-      <span className="text-xs font-mono mt-3 text-[#C7C6BA]">Initializing Map Engine...</span>
-    </div>
+    <div className="w-full h-full grid place-items-center text-[13px] text-[#5E6963]">Loading map…</div>
   )
 });
 
-// Notification component with auto-dismiss
 export default function Home() {
   const router = useRouter();
-  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
 
   // Map State
@@ -124,16 +67,13 @@ export default function Home() {
   const [mapCenter, setMapCenter] = useState<[number, number]>([EXAMPLE_AREA.lat, EXAMPLE_AREA.lng]);
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [mapZoom, setMapZoom] = useState<number>(11);
-  const [savedAreas, setSavedAreas] = useState<SavedArea[]>(SAVED_AREAS);
-  const [areaSearch, setAreaSearch] = useState('');
-  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
   const [locationQuery, setLocationQuery] = useState('');
   const [locationSuggestions, setLocationSuggestions] = useState<LocationSuggestion[]>([]);
   const [locationLoading, setLocationLoading] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<LocationSuggestion | null>(null);
   const [dismissedInvite, setDismissedInvite] = useState(false);
-  // 'pending' → AOI set, waiting for state to settle; 'running' → imagery + classification in flight
-  const [exampleRun, setExampleRun] = useState<null | 'pending' | 'running'>(null);
+  // A run asked for before its area and dates have reached state (the example does this)
+  const [analysisQueued, setAnalysisQueued] = useState(false);
   
   // Standard Configuration State
   const [startDate, setStartDate] = useState('2024-01-01');
@@ -143,36 +83,23 @@ export default function Home() {
   const [numTrees, setNumTrees] = useState(100);
   const [samplePoints, setSamplePoints] = useState(150);
 
-  // Advanced: Temporal Change Detection State
-  const [compareMode, setCompareMode] = useState(false);
-  const [compareStartDate, setCompareStartDate] = useState('2020-01-01');
-  const [compareEndDate, setCompareEndDate] = useState('2020-12-31');
-  const [referenceStatistics, setReferenceStatistics] = useState<Record<string, ClassData> | undefined>(undefined);
-  const [transitionData, setTransitionData] = useState<any>(null);
-  const [activeTimePeriod, setActiveTimePeriod] = useState<'target' | 'baseline'>('target');
-  const [timelineBaselineYear, setTimelineBaselineYear] = useState(2020);
-  const [timelineTargetYear, setTimelineTargetYear] = useState(2024);
-
   // Overlay Layer States
   const [activeLayer, setActiveLayer] = useState<'none' | 'true_color' | 'false_color' | 'ndvi' | 'classified' | 'slope' | 'elevation' | 'hillshade' | 'ndbi' | 'mndwi' | 'nbr' | 'sar' | 'change_year' | 'change_magnitude' | 'landsat_true_color' | 'landsat_false_color' | 'landsat_ndvi' | 'climate_temp' | 'climate_precip' | 'climate_soil'>('none');
   const [selectedSensor, setSelectedSensor] = useState<'sentinel_2' | 'landsat'>('sentinel_2');
   const [isSTACModalOpen, setIsSTACModalOpen] = useState(false);
   const [useSarFusion, setUseSarFusion] = useState(false);
   const [opacity, setOpacity] = useState(0.82);
-  const [swipeActive, setSwipeActive] = useState(false);
   const [confidenceVisible, setConfidenceVisible] = useState(false);
-  const [confidenceThreshold, setConfidenceThreshold] = useState(72);
-  const [measurementMode, setMeasurementMode] = useState(false);
-  const [noteMode, setNoteMode] = useState(false);
+  const [confidence, setConfidence] = useState<Confidence | null>(null);
+  const [resultMeta, setResultMeta] = useState<ResultMeta | null>(null);
+  // Fingerprint of the settings behind the result on screen, to tell when it is out of date
+  const [resultSettings, setResultSettings] = useState<string | null>(null);
+  const [corrections, setCorrections] = useState<Correction[]>([]);
   const [noteDraft, setNoteDraft] = useState('Field observation');
   const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
   
-  // Active tool on map toolstrip
-  const [activeTool, setActiveTool] = useState<'none' | 'rect' | 'poly' | 'edit' | 'drag' | 'rotate' | 'text' | 'pan' | 'measure' | 'notes' | 'smart' | 'transect' | 'spectral' | 'timeline' | 'swipe'>('pan');
+  const [activeTool, setActiveTool] = useState<MapTool>('pan');
 
-  // GeoAI AI Features State
-  const [smartSelectMode, setSmartSelectMode] = useState(false);
-  const [smartSelectLoading, setSmartSelectLoading] = useState(false);
   const [buildingFootprints, setBuildingFootprints] = useState<any>(null);
   const [buildingStats, setBuildingStats] = useState<{
     building_count: number;
@@ -183,42 +110,23 @@ export default function Home() {
     regularization_applied: boolean;
   } | null>(null);
   const [extractingBuildings, setExtractingBuildings] = useState(false);
-  const [regularizeBuildings, setRegularizeBuildings] = useState(true);
   const [showBuildingLayer, setShowBuildingLayer] = useState(true);
-  const [aiQualityMetrics, setAiQualityMetrics] = useState<{
-    overall_quality_score: number;
-    rating: string;
-    usable_pixels_percentage: number;
-    haze_index: number;
-    shadow_free_percentage: number;
-    sensor_health: string;
-  } | null>(null);
-  const [qualityLoading, setQualityLoading] = useState(false);
-
-  // GeoAI Phase 3 Advanced Intelligence States
-  const [superResData, setSuperResData] = useState<any>(null);
-  const [loadingSuperRes, setLoadingSuperRes] = useState(false);
+  const [imageQuality, setImageQuality] = useState<{ usable_pixels_percentage: number; rating: string } | null>(null);
   const [waterDynamicsData, setWaterDynamicsData] = useState<any>(null);
   const [loadingWaterDynamics, setLoadingWaterDynamics] = useState(false);
-  const [canopyHeightData, setCanopyHeightData] = useState<any>(null);
-  const [loadingCanopyHeight, setLoadingCanopyHeight] = useState(false);
-
   // Feature 1: Topographic & Terrain Slope Engine States
   const [terrainData, setTerrainData] = useState<any>(null);
   const [loadingTerrain, setLoadingTerrain] = useState(false);
   const [elevationProfileData, setElevationProfileData] = useState<any>(null);
-  const [loadingElevationProfile, setLoadingElevationProfile] = useState(false);
-  const [transectMode, setTransectMode] = useState(false);
+  const [, setLoadingElevationProfile] = useState(false);
 
   // Feature 2: Spectral Indices Explorer & Band Math Inspector States
   const [spectralData, setSpectralData] = useState<SpectralData | null>(null);
   const [loadingSpectral, setLoadingSpectral] = useState(false);
-  const [spectralInspectorMode, setSpectralInspectorMode] = useState(false);
   const [spectralPixelData, setSpectralPixelData] = useState<SpectralPixelData | null>(null);
   const [loadingPixelInspect, setLoadingPixelInspect] = useState(false);
 
   // Feature 3: Historical Time-Series & Disturbance Tracker States
-  const [timelineMode, setTimelineMode] = useState(false);
   const [timelineData, setTimelineData] = useState<PixelTimelineData | null>(null);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
 
@@ -230,30 +138,23 @@ export default function Home() {
   // Feature 5 & 6: Atmospheric Screening & PDF Executive Briefing States
   const [cloudMaskType, setCloudMaskType] = useState<'both' | 'scl' | 'qa60' | 'none'>('both');
   const [maskShadows, setMaskShadows] = useState(true);
-  const [seasonalFilter, setSeasonalFilter] = useState<'all' | 'dry' | 'wet'>('all');
-  const [showAtmosphericConfig, setShowAtmosphericConfig] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [isImportingVector, setIsImportingVector] = useState(false);
 
-  // Dual-Sidebar Architecture & Folding States
+  // Panels
   const [leftRailCollapsed, setLeftRailCollapsed] = useState(false);
-  const [rightRailCollapsed, setRightRailCollapsed] = useState(false);
-  const [toolstripCollapsed, setToolstripCollapsed] = useState(false);
-  const [analyticsExpanded, setAnalyticsExpanded] = useState(false);
-  const [activeAnalyticsTab, setActiveAnalyticsTab] = useState<'analysis' | 'statistics' | 'metadata'>('analysis');
-  const [analyticsHeight, setAnalyticsHeight] = useState<number>(380);
-  const [isDraggingAnalytics, setIsDraggingAnalytics] = useState(false);
-  const dragStartYRef = useRef<number>(0);
-  const dragStartHeightRef = useRef<number>(380);
-  const isDraggingRef = useRef<boolean>(false);
-
-  // Individual Phase Folding Accordion States
-  const [phase1Open, setPhase1Open] = useState(true);
-  const [phase2Open, setPhase2Open] = useState(false);
-  const [phase3Open, setPhase3Open] = useState(false);
-  const [phase4Open, setPhase4Open] = useState(true);
-  const [phase5Open, setPhase5Open] = useState(false);
-  const [exportsOpen, setExportsOpen] = useState(false);
+  const [rightRailCollapsed, setRightRailCollapsed] = useState(true);
+  const [rightTab, setRightTab] = useState<'results' | 'layers'>('results');
+  const [panelsReady, setPanelsReady] = useState(false);
+  const [showImageOptions, setShowImageOptions] = useState(false);
+  const [showMethod, setShowMethod] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [monitorOpen, setMonitorOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [tourOn, setTourOn] = useState(false);
+  const [tourSeen, setTourSeen] = useState(false);
+  const monitorStore = useMonitors(monitorOpen);
 
   // GEE Tile URLs from API
   const [tileUrls, setTileUrls] = useState<{
@@ -261,6 +162,7 @@ export default function Home() {
     falseColor?: string;
     ndvi?: string;
     classified?: string;
+    confidence?: string;
     slope?: string;
     elevation?: string;
     hillshade?: string;
@@ -273,10 +175,6 @@ export default function Home() {
     landsatNdvi?: string;
     changeYear?: string;
     changeMagnitude?: string;
-    baselineTrueColor?: string;
-    baselineFalseColor?: string;
-    baselineNdvi?: string;
-    baselineClassified?: string;
     climateTemp?: string;
     climatePrecip?: string;
     climateSoil?: string;
@@ -307,23 +205,22 @@ export default function Home() {
 
   // UI States
   const [geeConnected, setGeeConnected] = useState<boolean | null>(null);
-  const [loadingMapId, setLoadingMapId] = useState(false);
-  const [loadingClassify, setLoadingClassify] = useState(false);
-  const [downloadFormat, setDownloadFormat] = useState<'geotiff' | 'png' | 'geojson' | 'kml' | 'kmz' | 'ipynb'>('kmz');
+  const [stages, setStages] = useState<AnalysisStages | null>(null);
+  const [analysisFailed, setAnalysisFailed] = useState(false);
+  // Changing the area while a run is in flight makes its answer obsolete
+  const runId = useRef(0);
   const [downloading, setDownloading] = useState(false);
   const [isStudyAreaModalOpen, setIsStudyAreaModalOpen] = useState(false);
   const [savedWorkspaces, setSavedWorkspaces] = useSavedWorkspaces();
-  const [isSavingWorkspace, setIsSavingWorkspace] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [isWorkspaceLibraryOpen, setIsWorkspaceLibraryOpen] = useState(false);
-  const [singleClassPromptOpen, setSingleClassPromptOpen] = useState(false);
   const [errorMessage, setErrorMessageRaw] = useState<string | null>(null);
   // Translate browser-level network failures ("Failed to fetch", "Load failed", …) into plain language.
   const setErrorMessage = useCallback((msg: string | null) => setErrorMessageRaw(humanizeError(msg)), []);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [showConfig, setShowConfig] = useState(false);
-  const [activeInfoTab, setActiveInfoTab] = useState<'none' | 'true_color' | 'false_color' | 'ndvi' | 'classified'>('none');
+  const dismissError = useCallback(() => setErrorMessage(null), [setErrorMessage]);
+  const dismissSuccess = useCallback(() => setSuccessMessage(null), []);
   const [processingTime, setProcessingTime] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -338,12 +235,32 @@ export default function Home() {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
-  // Responsive: auto-collapse side rails and analytics drawer on mobile devices to give full view to map
+  // Below 1024 px the panels are drawers over the map, so they start closed
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- window width is only known in the browser
+    if (window.innerWidth < 1024) setLeftRailCollapsed(true);
+    try { setTourSeen(!!localStorage.getItem(TOUR_KEY)); } catch {}
+    // Drawers stay hidden (and untransitioned) until the collapsed state above has painted.
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => setPanelsReady(true));
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  const isPhone = () => window.innerWidth < 1024;
+  /** Open one side panel. Where there is no room for both, the other one folds. */
+  const showPanel = useCallback((panel: 'setup' | 'results' | 'layers' | 'map') => {
+    const roomy = window.innerWidth >= 1360;
+    if (panel === 'map') {
       setLeftRailCollapsed(true);
       setRightRailCollapsed(true);
-      setAnalyticsExpanded(false);
+    } else if (panel === 'setup') {
+      setLeftRailCollapsed(false);
+      if (!roomy) setRightRailCollapsed(true);
+    } else {
+      setRightTab(panel);
+      setRightRailCollapsed(false);
+      if (!roomy) setLeftRailCollapsed(true);
     }
   }, []);
 
@@ -352,157 +269,23 @@ export default function Home() {
   };
 
 
-  // Compute workflow step
-  const workflowStep = statistics ? 4 : (tileUrls.classified ? 4 : (tileUrls.trueColor ? 3 : (coords.length > 0 ? 2 : 1)));
-  // Guide the left panel one step at a time: when the workflow advances, open the
-  // section for the new step and fold the finished one. (Adjusting state during
-  // render on a tracked change is React's recommended alternative to an effect.)
-  const [panelStep, setPanelStep] = useState(workflowStep);
-  if (panelStep !== workflowStep) {
-    setPanelStep(workflowStep);
-    if (workflowStep === 2) { setPhase2Open(true); setPhase3Open(false); }
-    if (workflowStep === 3) { setPhase2Open(false); setPhase3Open(true); }
-    if (workflowStep === 1) { setPhase2Open(false); setPhase3Open(false); }
-  }
-  const aoiAreaKm2 = aoiAreaHa !== null ? aoiAreaHa / 100 : null;
-  const confidenceReview = getConfidenceReview(confidenceThreshold);
-  const confidenceReady = !!statistics;
-  const timelineYears = [2019, 2020, 2021, 2022, 2023, 2024];
+  const dateProblem = !startDate || !endDate || startDate >= endDate ? 'The end date has to come after the start date.' : null;
+  const overLimit = aoiAreaHa !== null && aoiAreaHa > MAX_AOI_HA;
+  const sensorLabel = selectedSensor === 'landsat' ? 'Landsat 8/9' : 'Sentinel-2';
 
-  const filteredSavedAreas = savedAreas.filter(area => {
-    const query = areaSearch.trim().toLowerCase();
-    if (!query) return true;
-    return `${area.name} ${area.type}`.toLowerCase().includes(query);
-  });
-
-  const getTemporalValidationMessage = () => {
-    if (startDate >= endDate) {
-      return 'Target end date must be after the target start date.';
-    }
-
-    if (!compareMode) return null;
-
-    if (compareStartDate >= compareEndDate) {
-      return 'Baseline end date must be after the baseline start date.';
-    }
-
-    if (compareEndDate >= startDate) {
-      return 'Baseline period must finish before the target period starts.';
-    }
-
-    return null;
-  };
-
-  const temporalValidationMessage = getTemporalValidationMessage();
-
-  const applyTargetYear = (year: number) => {
-    if (year <= timelineBaselineYear) {
-      const earlierYears = timelineYears.filter(item => item < year);
-      const earlierYear = earlierYears[earlierYears.length - 1];
-      if (!earlierYear) {
-        setErrorMessage('Choose a baseline year before the target year.');
-        return;
-      }
-      applyBaselineYear(earlierYear);
-    }
-    setTimelineTargetYear(year);
-    setStartDate(`${year}-01-01`);
-    setEndDate(`${year}-12-31`);
-    setActiveTimePeriod('target');
-  };
-
-  const applyBaselineYear = (year: number) => {
-    if (year >= timelineTargetYear) {
-      const laterYear = timelineYears.find(item => item > year);
-      if (!laterYear) {
-        setErrorMessage('Choose a target year after the baseline year.');
-        return;
-      }
-      applyTargetYear(laterYear);
-    }
-    setTimelineBaselineYear(year);
-    setCompareStartDate(`${year}-01-01`);
-    setCompareEndDate(`${year}-12-31`);
-    setActiveTimePeriod('baseline');
-  };
-
-  const updateTargetStartDate = (value: string) => {
-    setStartDate(value);
-    const year = getYearFromDate(value);
-    if (year && timelineYears.includes(year)) setTimelineTargetYear(year);
-  };
-
-  const updateBaselineStartDate = (value: string) => {
-    setCompareStartDate(value);
-    const year = getYearFromDate(value);
-    if (year && timelineYears.includes(year)) setTimelineBaselineYear(year);
-  };
-
-  const handleSharePermalink = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    url.searchParams.set('start', startDate);
-    url.searchParams.set('end', endDate);
-    url.searchParams.set('model', modelType);
-    url.searchParams.set('layer', activeLayer);
-    url.searchParams.set('sar', useSarFusion ? '1' : '0');
-    if (coords.length > 0) {
-      url.searchParams.set('aoi', encodeURIComponent(JSON.stringify(coords)));
-    }
-    navigator.clipboard.writeText(url.toString()).then(() => {
-      setSuccessMessage('Shareable permalink copied to clipboard!');
-    }).catch(() => {
-      setErrorMessage('Could not copy link to clipboard.');
-    });
-  }, [startDate, endDate, modelType, activeLayer, useSarFusion, coords]);
- 
-  // Interactive Drawer Dragging (allows dragging up to expand or down to close)
-  const handleResizeStart = useCallback((e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-    dragStartYRef.current = clientY;
-    dragStartHeightRef.current = analyticsExpanded ? analyticsHeight : 44;
-    isDraggingRef.current = true;
-    setIsDraggingAnalytics(true);
-  }, [analyticsExpanded, analyticsHeight]);
-
-  useEffect(() => {
-    const handleMove = (e: MouseEvent | TouchEvent) => {
-      if (!isDraggingRef.current) return;
-      const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-      const deltaY = clientY - dragStartYRef.current;
-      // Moving cursor down (deltaY > 0) reduces height; moving up (deltaY < 0) increases height
-      const targetHeight = dragStartHeightRef.current - deltaY;
-
-      if (targetHeight < 90) {
-        // Dragged down past collapse threshold: snap closed
-        setAnalyticsExpanded(false);
-      } else {
-        const maxHeight = typeof window !== 'undefined' ? Math.min(window.innerHeight * 0.75, 700) : 600;
-        const clamped = Math.min(Math.max(targetHeight, 140), maxHeight);
-        setAnalyticsExpanded(true);
-        setAnalyticsHeight(clamped);
-      }
-    };
-
-    const handleEnd = () => {
-      if (!isDraggingRef.current) return;
-      isDraggingRef.current = false;
-      setIsDraggingAnalytics(false);
-    };
-
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleEnd);
-    window.addEventListener('touchmove', handleMove);
-    window.addEventListener('touchend', handleEnd);
-
-    return () => {
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleEnd);
-      window.removeEventListener('touchmove', handleMove);
-      window.removeEventListener('touchend', handleEnd);
-    };
-  }, []);
+  /** Everything sent with a classification except its area and dates */
+  const classifierSettings = useMemo(() => ({
+    cloud_cover: cloudCover,
+    num_trees: numTrees,
+    sample_points: samplePoints,
+    model_type: modelType,
+    cloud_mask_type: cloudMaskType,
+    mask_shadows: maskShadows,
+    use_sar_fusion: useSarFusion,
+    sensor: selectedSensor,
+    custom_training_data: customTrainingData || undefined,
+  }), [cloudCover, numTrees, samplePoints, modelType, cloudMaskType, maskShadows, useSarFusion, selectedSensor, customTrainingData]);
+  const settingsKey = JSON.stringify([startDate, endDate, classifierSettings]);
 
   // Read URL query parameters on mount to restore analysis state
   useEffect(() => {
@@ -534,81 +317,27 @@ export default function Home() {
     setMapCenter([location.lat, location.lng]);
     setMapZoom(getLocationZoom(location.type));
     setDismissedInvite(true);
-    setSuccessMessage(`Navigated to ${location.shortLabel}. Dropped pin on target location.`);
-  };
-
-  const clearLocationSearch = () => {
-    setLocationQuery('');
-    setLocationSuggestions([]);
-    setSelectedLocation(null);
   };
 
   const handleSearchSubmit = async () => {
     const query = locationQuery.trim();
     if (!query) return;
-
-    // 1. Check if directly entered coordinates
-    const coordMatch = parseCoordinateQuery(query);
-    if (coordMatch) {
-      selectLocation({
-        id: `coord-${coordMatch.lat}-${coordMatch.lng}`,
-        label: `Coordinates: ${coordMatch.lat.toFixed(5)}°, ${coordMatch.lng.toFixed(5)}°`,
-        shortLabel: `${coordMatch.lat.toFixed(4)}°, ${coordMatch.lng.toFixed(4)}°`,
-        lat: coordMatch.lat,
-        lng: coordMatch.lng,
-        type: 'coordinate',
-      });
+    const ready = coordinateSuggestion(query) ?? locationSuggestions[0];
+    if (ready) {
+      selectLocation(ready);
       return;
     }
-
-    // 2. If suggestions already loaded, select first suggestion
-    if (locationSuggestions.length > 0) {
-      selectLocation(locationSuggestions[0]);
-      return;
-    }
-
-    // 3. Instant on-demand fetch if user hits Enter immediately
     setLocationLoading(true);
     try {
-      const params = new URLSearchParams({
-        q: query,
-        format: 'jsonv2',
-        addressdetails: '1',
-        limit: '1',
-      });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-        headers: { Accept: 'application/json' },
-      });
-      if (response.ok) {
-        const results = await response.json();
-        if (results && results.length > 0) {
-          const item = results[0];
-          const lat = Number(item.lat);
-          const lng = Number(item.lon);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            const address = item.address || {};
-            const shortLabel = address.city || address.town || address.village || address.suburb || address.county || address.state || item.display_name?.split(',')[0] || query;
-            selectLocation({
-              id: String(item.place_id || `${lat}-${lng}`),
-              label: item.display_name || query,
-              shortLabel,
-              lat,
-              lng,
-              type: item.type,
-            });
-          }
-        } else {
-          setErrorMessage(`No location found for "${query}". Try coordinates or a nearby city.`);
-        }
-      }
-    } catch (err) {
-      console.error("Direct search lookup error:", err);
+      const [first] = await searchPlaces(query, undefined, 1);
+      if (first) selectLocation(first);
+      else setErrorMessage(`No place found for “${query}”. Try a nearby town or paste coordinates.`);
+    } catch (e) {
+      setErrorMessage((e as Error).message);
     } finally {
       setLocationLoading(false);
     }
   };
-
-
 
   const handleMapNoteAdd = useCallback((lat: number, lng: number) => {
     const nextIndex = mapNotes.length + 1;
@@ -622,302 +351,64 @@ export default function Home() {
         lng,
       },
     ]);
-    setSuccessMessage(`Note ${nextIndex} placed at ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
   }, [mapNotes.length, noteDraft]);
 
-  // Handle Toolstrip clicks
-  const triggerTool = (tool: 'rect' | 'poly' | 'edit' | 'drag' | 'rotate' | 'text' | 'pan' | 'measure' | 'notes' | 'smart' | 'clear' | 'transect' | 'spectral' | 'timeline' | 'swipe') => {
-    setDismissedInvite(true);
-    if (tool === 'rect') {
-      setActiveTool('rect');
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-rectangle'));
-    } else if (tool === 'poly') {
-      setActiveTool('poly');
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-polygon'));
-    } else if (tool === 'edit') {
-      const next = activeTool === 'edit' ? 'none' : 'edit';
-      setActiveTool(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-edit'));
-      if (next === 'edit') {
-        setSuccessMessage("Edit mode active: Drag polygon vertices to adjust boundary.");
-      }
-    } else if (tool === 'drag') {
-      const next = activeTool === 'drag' ? 'none' : 'drag';
-      setActiveTool(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-drag'));
-      if (next === 'drag') {
-        setSuccessMessage("Move mode active: Click and drag the polygon to reposition the AOI.");
-      }
-    } else if (tool === 'rotate') {
-      const next = activeTool === 'rotate' ? 'none' : 'rotate';
-      setActiveTool(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-rotate'));
-      if (next === 'rotate') {
-        setSuccessMessage("Rotate mode active: Click and drag rotation handle to orient the AOI.");
-      }
-    } else if (tool === 'text') {
-      const next = activeTool === 'text' ? 'none' : 'text';
-      setActiveTool(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-text'));
-      if (next === 'text') {
-        setSuccessMessage("Text tool active: Click anywhere on the map to type and place a comment or annotation.");
-      }
-    } else if (tool === 'pan') {
-      setActiveTool('pan');
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      window.dispatchEvent(new CustomEvent('map-tool-pan'));
-    } else if (tool === 'measure') {
-      const next = !measurementMode;
-      setMeasurementMode(next);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      setActiveTool(next ? 'measure' : 'none');
-      if (next) {
-        window.dispatchEvent(new CustomEvent('map-tool-pan'));
-        setSuccessMessage("Measurement tool active: Click sequential map points to measure distance dynamically.");
-      }
-    } else if (tool === 'notes') {
-      const next = !noteMode;
-      setNoteMode(next);
-      setMeasurementMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      setActiveTool(next ? 'notes' : 'none');
-      if (next) {
-        window.dispatchEvent(new CustomEvent('map-tool-pan'));
-      }
-    } else if (tool === 'smart') {
-      const next = !smartSelectMode;
-      setSmartSelectMode(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      setActiveTool(next ? 'smart' : 'none');
-      if (next) {
-        window.dispatchEvent(new CustomEvent('map-tool-pan'));
-        setSuccessMessage("SAM Smart Select active: Click anywhere on the map to extract a contiguous parcel or feature.");
-      }
-    } else if (tool === 'transect') {
-      const next = !transectMode;
-      setTransectMode(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      setActiveTool(next ? 'transect' : 'none');
-      if (next) {
-        window.dispatchEvent(new CustomEvent('map-tool-pan'));
-        setSuccessMessage("Elevation Transect active: Click on map to place transect points, then click 'Get Profile'.");
-      }
-    } else if (tool === 'spectral') {
-      const next = !spectralInspectorMode;
-      setSpectralInspectorMode(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setTimelineMode(false);
-      setActiveTool(next ? 'spectral' : 'none');
-      if (next) {
-        window.dispatchEvent(new CustomEvent('map-tool-pan'));
-        setSuccessMessage("Spectral Band Inspector active: Click anywhere on the map to sample 10-band Sentinel-2 reflectance.");
-      }
-    } else if (tool === 'timeline') {
-      const next = !timelineMode;
-      setTimelineMode(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setActiveTool(next ? 'timeline' : 'none');
-      if (next) {
-        window.dispatchEvent(new CustomEvent('map-tool-pan'));
-        setSuccessMessage("Historical Timeline Tracker active: Click anywhere on the map to extract 5-year multi-index history & detect disturbances.");
-      }
-    } else if (tool === 'swipe') {
-      const next = !swipeActive;
-      setSwipeActive(next);
-      setMeasurementMode(false);
-      setNoteMode(false);
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      setActiveTool(next ? 'swipe' : 'none');
-      if (next) {
-        setSuccessMessage("Split-Screen Swipe active: Drag the vertical curtain to wipe between layers.");
-      }
-    } else if (tool === 'clear') {
-      handleAOIDrawn([]);
-      window.dispatchEvent(new CustomEvent('map-tool-clear'));
-      setActiveTool('none');
-      setSmartSelectMode(false);
-      setTransectMode(false);
-      setSpectralInspectorMode(false);
-      setTimelineMode(false);
-      try {
-        localStorage.removeItem('geoclass_active_session_state');
-      } catch {}
+  /** Switch the active map tool. Picking the active one again puts it down. */
+  const pickTool = (tool: MapTool) => {
+    const next: MapTool = tool === activeTool && tool !== 'rect' && tool !== 'poly' ? 'pan' : tool;
+    if (next === 'correct' && !tileUrls.classified) {
+      setErrorMessage('Analyse the area first. Then you can correct what the map got wrong.');
+      return;
     }
+    setDismissedInvite(true);
+    setActiveTool(next);
+    if (next === 'correct') { setActiveLayer('classified'); setConfidenceVisible(false); }
+    const drawing: Partial<Record<MapTool, string>> = { rect: 'rectangle', poly: 'polygon', text: 'text', edit: 'edit' };
+    // Always stop whatever drawing mode was on before starting another
+    window.dispatchEvent(new CustomEvent('map-tool-pan'));
+    if (drawing[next]) window.dispatchEvent(new CustomEvent(`map-tool-${drawing[next]}`));
+    if (isPhone()) showPanel('map');
   };
 
+  const addCorrection = useCallback((c: Correction) => setCorrections((all) => [...all, c]), []);
+
+  const clearArea = () => {
+    handleAOIDrawn([]);
+    window.dispatchEvent(new CustomEvent('map-tool-clear'));
+    setActiveTool('pan');
+    setSelectedLocation(null);
+    setLocationQuery('');
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {}
+  };
+
+  // Suggestions under the place search box
   useEffect(() => {
     const query = locationQuery.trim();
-    if (!query || (selectedLocation && query === selectedLocation.label)) {
-      setLocationSuggestions([]);
-      setLocationLoading(false);
-      return;
-    }
-
-    const coordMatch = parseCoordinateQuery(query);
-    const coordSuggestion: LocationSuggestion | null = coordMatch
-      ? {
-          id: `coord-${coordMatch.lat}-${coordMatch.lng}`,
-          label: `Coordinates: ${coordMatch.lat.toFixed(5)}°, ${coordMatch.lng.toFixed(5)}°`,
-          shortLabel: `📍 ${coordMatch.lat.toFixed(4)}°, ${coordMatch.lng.toFixed(4)}°`,
-          lat: coordMatch.lat,
-          lng: coordMatch.lng,
-          type: 'coordinate',
-        }
-      : null;
-
-    if (query.length < 3 && !coordMatch) {
-      setLocationSuggestions([]);
-      setLocationLoading(false);
-      return;
-    }
-
-    // If query is directly coordinates (numbers, commas, signs), show coordinate suggestion immediately
-    if (coordMatch && /^[-+0-9.,\s°NSEWnsew\[\]\(\)]+$/.test(query)) {
-      setLocationSuggestions([coordSuggestion!]);
-      setLocationLoading(false);
-      return;
-    }
-
+    const typed = coordinateSuggestion(query);
+    const idle = typed || query.length < 3 || query === selectedLocation?.label;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
+      if (idle) {
+        setLocationSuggestions(typed ? [typed] : []);
+        return;
+      }
       setLocationLoading(true);
       try {
-        const params = new URLSearchParams({
-          q: query,
-          format: 'jsonv2',
-          addressdetails: '1',
-          limit: '5',
-        });
-        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-          signal: controller.signal,
-          headers: {
-            Accept: 'application/json',
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error('Location lookup failed.');
-        }
-
-        const results = await response.json();
-        const suggestions: LocationSuggestion[] = results
-          .map((item: any) => {
-            const lat = Number(item.lat);
-            const lng = Number(item.lon);
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-
-            const label = item.display_name || query;
-            const address = item.address || {};
-            const shortLabel = address.city ||
-              address.town ||
-              address.village ||
-              address.suburb ||
-              address.county ||
-              address.state ||
-              label.split(',')[0];
-
-            return {
-              id: String(item.place_id || `${lat}-${lng}`),
-              label,
-              shortLabel,
-              lat,
-              lng,
-              type: item.type,
-            };
-          })
-          .filter(Boolean);
-
-        if (coordSuggestion) {
-          setLocationSuggestions([coordSuggestion, ...suggestions]);
-        } else {
-          setLocationSuggestions(suggestions);
-        }
-        setErrorMessage(null);
-      } catch (error: any) {
-        if (error.name !== 'AbortError') {
-          if (coordSuggestion) {
-            setLocationSuggestions([coordSuggestion]);
-          } else {
-            setLocationSuggestions([]);
-            setErrorMessage('Could not load location suggestions. Check connection and try again.');
-          }
-        }
+        setLocationSuggestions(await searchPlaces(query, controller.signal));
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setErrorMessage((e as Error).message);
       } finally {
         if (!controller.signal.aborted) setLocationLoading(false);
       }
-    }, 350);
-
+    }, idle ? 0 : 350);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      setLocationLoading(false);
     };
-  }, [locationQuery, selectedLocation]);
+  }, [locationQuery, selectedLocation, setErrorMessage]);
 
   // Check GEE Connection on mount
   useEffect(() => {
@@ -947,78 +438,81 @@ export default function Home() {
     return () => {
       isMounted = false;
     };
-  }, [API_BASE]);
+  }, [setErrorMessage]);
 
   // Handle Drawn AOI Polygon
   const handleAOIDrawn = useCallback((drawnCoords: number[][]) => {
+    runId.current += 1;
+    setStages(null);
     setCoords(drawnCoords);
-    setSelectedAreaId(null);
     setErrorMessage(null);
     setSuccessMessage(null);
-    
-    // Clear previous results when new polygon is drawn
+    // Results belong to one outline, so a new one starts clean
     setTileUrls({});
     setStatistics(undefined);
-    setReferenceStatistics(undefined);
     setTotalAreaHa(undefined);
     setActiveLayer('none');
-    setActiveTimePeriod('target');
+    setActiveTool('pan');
     setConfidenceVisible(false);
+    setConfidence(null);
+    setResultMeta(null);
+    setResultSettings(null);
+    setCorrections([]);
     setProcessingTime(null);
     setBuildingFootprints(null);
     setBuildingStats(null);
-    setAiQualityMetrics(null);
-    setTransitionData(null);
-    setSuperResData(null);
+    setImageQuality(null);
     setWaterDynamicsData(null);
-    setCanopyHeightData(null);
     setTerrainData(null);
+    setSpectralData(null);
+    setClimateData(null);
+    setChangeDetectionData(null);
     setElevationProfileData(null);
 
-    if (drawnCoords.length > 0) {
-      const area = calculateAOIArea(drawnCoords);
-      setAoiAreaHa(area);
-      
-      const lats = drawnCoords.map(c => c[1]);
-      const lngs = drawnCoords.map(c => c[0]);
-      const midLat = (Math.max(...lats) + Math.min(...lats)) / 2;
-      const midLng = (Math.max(...lngs) + Math.min(...lngs)) / 2;
-      setMapCenter([midLat, midLng]);
-      setMapZoom(12);
-      if (area > MAX_AOI_HA) {
-        setErrorMessage(`AOI area (${area.toFixed(1)} ha) exceeds the 50,000 ha open-access limit (~500 km²). Please delineate a smaller boundary to protect processing resources.`);
-      } else {
-        setSuccessMessage(`AOI defined (${drawnCoords.length} vertices, ${area.toFixed(1)} ha). Ready to fetch imagery.`);
-      }
-      setDismissedInvite(true);
-    } else {
+    if (drawnCoords.length === 0) {
       setAoiAreaHa(null);
+      return;
     }
-  }, []);
-
-  const clearAOI = useCallback(() => {
-    handleAOIDrawn([]);
-  }, [handleAOIDrawn]);
+    const area = calculateAOIArea(drawnCoords);
+    setAoiAreaHa(area);
+    const lats = drawnCoords.map(c => c[1]);
+    const lngs = drawnCoords.map(c => c[0]);
+    // The map frames the outline itself; this is only the remembered centre point
+    setMapCenter([(Math.max(...lats) + Math.min(...lats)) / 2, (Math.max(...lngs) + Math.min(...lngs)) / 2]);
+    setDismissedInvite(true);
+    if (area > MAX_AOI_HA) {
+      setErrorMessage(`This area is ${Math.round(area).toLocaleString()} ha. The limit is ${MAX_AOI_HA.toLocaleString()} ha, so draw a smaller one.`);
+    }
+  }, [setErrorMessage]);
 
   const handleCreateAOIAtPoint = useCallback((lat: number, lng: number, sizeKm = 5) => {
-    const boxCoords = createBoundingBoxAOI(lat, lng, sizeKm);
-    handleAOIDrawn(boxCoords);
-    setDismissedInvite(true);
-    setSuccessMessage(`Created ${sizeKm}km AOI boundary at [${lat.toFixed(4)}, ${lng.toFixed(4)}]. Ready to fetch imagery.`);
+    handleAOIDrawn(createBoundingBoxAOI(lat, lng, sizeKm));
   }, [handleAOIDrawn]);
 
   const startExample = useCallback(() => {
-    const box = createBoundingBoxAOI(EXAMPLE_AREA.lat, EXAMPLE_AREA.lng, EXAMPLE_AREA.sizeKm);
     setStartDate(EXAMPLE_AREA.start);
     setEndDate(EXAMPLE_AREA.end);
-    // Random Forest without radar fusion finishes in ~25 s; the deep-learning default takes ~90 s.
+    // Plain random forest without radar is the quickest route to a first result
     setModelType('random_forest');
     setUseSarFusion(false);
-    handleAOIDrawn(box);
-    setDismissedInvite(true);
-    setSuccessMessage(`Example: ${EXAMPLE_AREA.name}, dry season 2024–25. Fetching imagery and classifying…`);
-    setExampleRun('pending');
+    setSelectedSensor('sentinel_2');
+    setSelectedLocation(null);
+    setLocationQuery('');
+    handleAOIDrawn(createBoundingBoxAOI(EXAMPLE_AREA.lat, EXAMPLE_AREA.lng, EXAMPLE_AREA.sizeKm));
+    setAnalysisQueued(true);
   }, [handleAOIDrawn]);
+
+  const startTour = () => {
+    setTourOn(true);
+    startExample();
+  };
+  const endTour = () => {
+    setTourOn(false);
+    setTourSeen(true);
+    try {
+      localStorage.setItem(TOUR_KEY, '1');
+    } catch {}
+  };
 
   // Shared links (?aoi=…) and the demo link (?example=lokoja) — read once on mount.
   useEffect(() => {
@@ -1038,110 +532,112 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selectSavedArea = (area: SavedArea) => {
-    handleAOIDrawn(area.coords);
-    setSelectedAreaId(area.id);
-    setMapCenter(area.center);
-    setMapZoom(area.zoom);
-    setDismissedInvite(true);
-    setSuccessMessage(`${area.name} loaded.`);
-  };
-
-  const saveCurrentArea = () => {
-    if (coords.length === 0) {
-      setErrorMessage("Select or draw an AOI before saving it.");
-      return;
-    }
-
-    const id = `custom-${Date.now()}`;
-    const customArea: SavedArea = {
-      id,
-      name: `AOI ${savedAreas.length + 1}`,
-      type: 'User saved boundary',
-      center: mapCenter,
-      zoom: mapZoom,
-      coords,
+  // Single-key map tool shortcuts (shown in the toolbar tips). Held in a ref so the
+  // listener below can stay mounted once and still call the current handlers.
+  const shortcutRef = useRef<(key: string) => void>(() => {});
+  useEffect(() => {
+    shortcutRef.current = (key: string) => {
+      const tool = (Object.keys(MAP_TOOLS) as MapTool[]).find((t) => MAP_TOOLS[t].key === key.toUpperCase());
+      if (tool) {
+        if (MAP_TOOLS[tool].needsArea && coords.length === 0) return;
+        pickTool(tool);
+      } else if (key.toLowerCase() === 'f') toggleMapFullscreen();
+      else if (key === '0') window.dispatchEvent(new CustomEvent('map-fit-area'));
+      else if (key === '+' || key === '=') window.dispatchEvent(new CustomEvent('map-zoom-in'));
+      else if (key === '-') window.dispatchEvent(new CustomEvent('map-zoom-out'));
+      else if (key === '/') setPaletteOpen(true);
+      else if (key === 'Escape' && activeTool !== 'pan') pickTool('pan');
     };
+  });
 
-    setSavedAreas(prev => [customArea, ...prev]);
-    setSelectedAreaId(id);
-    setSuccessMessage(`${customArea.name} saved to the boundary library.`);
-  };
-
-
-  // Global Escape key listener to close any open modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!document.querySelector('dialog[open]')) setPaletteOpen(true);
+        return;
+      }
+      const typing = !!(e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]');
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open], .fixed.inset-0, .tour')) {
+        if (e.key === '/') e.preventDefault();
+        shortcutRef.current(e.key);
+      }
       if (e.key === 'Escape') {
-        setSaveModalOpen(false);
-        setIsWorkspaceLibraryOpen(false);
         setIsStudyAreaModalOpen(false);
         setIsSTACModalOpen(false);
-        setSingleClassPromptOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Auto-save active analysis session so page refresh never loses analysis progress
+  // ?panel=monitor is where alert emails point
   useEffect(() => {
-    if (coords.length > 0 || tileUrls.trueColor || tileUrls.classified) {
-      try {
-        const activeSession = {
-          coords,
-          startDate,
-          endDate,
-          cloudCover,
-          selectedSensor,
-          activeLayer,
-          tileUrls,
-          statistics,
-          totalAreaHa,
-          aoiAreaHa,
-          mapCenter,
-          mapZoom,
-          selectedLocation,
-          timestamp: Date.now()
-        };
-        localStorage.setItem('geoclass_active_session_state', JSON.stringify(activeSession));
-      } catch (err) {
-        console.warn('Auto-save error', err);
-      }
-    }
-  }, [coords, startDate, endDate, cloudCover, selectedSensor, activeLayer, tileUrls, statistics, totalAreaHa, aoiAreaHa, mapCenter, mapZoom, selectedLocation]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is only known in the browser
+    if (new URLSearchParams(window.location.search).get('panel') === 'monitor') setMonitorOpen(true);
+  }, []);
 
-  // Auto-restore active analysis session on page reload/refresh
+  /** What a saved analysis, a shared project and the open session all have in common */
+  const snapshot = {
+    startDate, endDate, cloudCover, selectedSensor, modelType, numTrees, samplePoints, useSarFusion, activeLayer, tileUrls,
+    statistics, totalAreaHa, confidence, resultMeta, resultSettings, corrections, mapCenter, mapZoom, aoiAreaHa, selectedLocation,
+  };
+
+  const restoreSnapshot = (ls: any) => {
+    if (!ls) return;
+    if (ls.startDate) setStartDate(ls.startDate);
+    if (ls.endDate) setEndDate(ls.endDate);
+    if (ls.cloudCover !== undefined) setCloudCover(ls.cloudCover);
+    if (ls.selectedSensor) setSelectedSensor(ls.selectedSensor);
+    if (ls.modelType) setModelType(ls.modelType);
+    if (ls.numTrees) setNumTrees(ls.numTrees);
+    if (ls.samplePoints) setSamplePoints(ls.samplePoints);
+    if (ls.useSarFusion !== undefined) setUseSarFusion(ls.useSarFusion);
+    if (ls.activeLayer) setActiveLayer(ls.activeLayer);
+    if (ls.tileUrls) setTileUrls(ls.tileUrls);
+    setConfidence(ls.confidence ?? null);
+    setResultMeta(ls.resultMeta ?? null);
+    setResultSettings(ls.resultSettings ?? null);
+    setCorrections(ls.corrections ?? []);
+    if (ls.totalAreaHa !== undefined) setTotalAreaHa(ls.totalAreaHa);
+    if (ls.selectedLocation) setSelectedLocation(ls.selectedLocation);
+    if (ls.statistics) {
+      setStatistics(ls.statistics);
+      if (window.innerWidth >= 1024) showPanel('results');
+    }
+  };
+
+  // Keep the open session in this browser so a refresh does not lose it
+  const sessionJson = coords.length > 0 ? JSON.stringify({ coords, ...snapshot }) : null;
+  useEffect(() => {
+    if (!sessionJson) return;
+    try {
+      localStorage.setItem(SESSION_KEY, sessionJson);
+    } catch (err) {
+      console.warn('Could not keep the session', err);
+    }
+  }, [sessionJson]);
+
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('geoclass_active_session_state');
-      if (saved) {
-        const session = JSON.parse(saved);
-        if (session && session.coords && session.coords.length > 0) {
-          setCoords(session.coords);
-          if (session.startDate) setStartDate(session.startDate);
-          if (session.endDate) setEndDate(session.endDate);
-          if (session.cloudCover !== undefined) setCloudCover(session.cloudCover);
-          if (session.selectedSensor) setSelectedSensor(session.selectedSensor);
-          if (session.activeLayer) setActiveLayer(session.activeLayer);
-          if (session.tileUrls) setTileUrls(session.tileUrls);
-          if (session.statistics) {
-            setStatistics(session.statistics);
-            setAnalyticsExpanded(true);
-          }
-          if (session.totalAreaHa !== undefined) setTotalAreaHa(session.totalAreaHa);
-          if (session.aoiAreaHa !== undefined) setAoiAreaHa(session.aoiAreaHa);
-          if (session.selectedLocation) setSelectedLocation(session.selectedLocation);
-          if (session.mapCenter && Array.isArray(session.mapCenter)) {
-            setMapCenter(session.mapCenter);
-            setMapZoom(session.mapZoom || 12);
-          }
-          setDismissedInvite(true);
-        }
+      const urlParams = new URLSearchParams(window.location.search);
+      const saved = localStorage.getItem(SESSION_KEY);
+      // A link to an area or project wins over whatever was open last
+      const linked = urlParams.has('project') || urlParams.has('example');
+      const session = saved && !linked ? JSON.parse(saved) : null;
+      const linkedArea = urlParams.get('aoi');
+      const sameArea = (a: number[][]) => {
+        try {
+          const b: number[][] | null = linkedArea && JSON.parse(linkedArea);
+          return !b || (a.length === b.length && a.every(([x, y], i) => Math.abs(x - b[i][0]) < 1e-4 && Math.abs(y - b[i][1]) < 1e-4));
+        } catch { return true; }
+      };
+      if (session?.coords?.length > 0 && sameArea(session.coords)) {
+        handleAOIDrawn(session.coords);
+        restoreSnapshot(session);
       }
 
       // Check URL search parameters for shared cloud permalink (?project=prj_...)
-      const urlParams = new URLSearchParams(window.location.search);
       const projectId = urlParams.get('project');
       if (projectId) {
         fetch(`${API_BASE}/api/projects/${projectId}`)
@@ -1161,134 +657,42 @@ export default function Home() {
     }
   }, []);
 
-  // Save current workspace state to this browser
-  const handleSaveWorkspace = async (customName?: string) => {
-    if (coords.length === 0 && !selectedLocation) {
-      setErrorMessage("Please select or draw an Area of Interest before saving.");
+  const areaName = selectedLocation?.label.split(',')[0]
+    ?? (Math.abs(mapCenter[0] - EXAMPLE_AREA.lat) < 0.001 && Math.abs(mapCenter[1] - EXAMPLE_AREA.lng) < 0.001 ? 'Lokoja' : `Area at ${formatLatLng(mapCenter[0], mapCenter[1], 2)}`);
+
+  const handleSaveWorkspace = () => {
+    const name = newWorkspaceName.trim() || areaName;
+    setSavedWorkspaces(prev => [{
+      id: `local-${Date.now()}`,
+      name,
+      updated_at: new Date().toISOString(),
+      aoi_geojson: { type: 'Polygon', coordinates: coords },
+      layer_state: snapshot,
+    }, ...prev]);
+    setSuccessMessage(`Saved “${name}” in this browser.`);
+    setSaveModalOpen(false);
+    setNewWorkspaceName('');
+  };
+
+  const handleRestoreWorkspace = (ws: any) => {
+    const ring = ws.aoi_geojson?.coordinates;
+    if (!Array.isArray(ring) || ring.length < 3) {
+      setErrorMessage(`“${ws.name}” has no outline saved with it, so it cannot be opened.`);
       return;
     }
-
-    setIsSavingWorkspace(true);
-    setErrorMessage(null);
-
-    const name = (customName || newWorkspaceName).trim() || 
-      (selectedLocation?.label ? selectedLocation.label.split(',')[0] : `AOI Project (${new Date().toLocaleDateString()})`);
-
-    const payload = {
-      userId: user?.id || null,
-      name,
-      description: `${aoiAreaHa ? aoiAreaHa.toFixed(1) + ' ha' : 'AOI'} · ${startDate} to ${endDate} · ${selectedSensor}`,
-      aoi_geojson: {
-        type: 'Polygon',
-        coordinates: coords
-      },
-      layer_state: {
-        startDate,
-        endDate,
-        cloudCover,
-        selectedSensor,
-        activeLayer,
-        tileUrls,
-        statistics,
-        totalAreaHa,
-        mapCenter,
-        mapZoom,
-        aoiAreaHa,
-        selectedLocation
-      }
-    };
-
-    try {
-      const localWs = { ...payload, id: `local-${Date.now()}`, updated_at: new Date().toISOString() };
-      setSavedWorkspaces(prev => [localWs, ...prev]);
-      setSuccessMessage(`"${name}" saved in this browser.`);
-      setSaveModalOpen(false);
-      setNewWorkspaceName('');
-    } finally {
-      setIsSavingWorkspace(false);
-    }
+    handleAOIDrawn(ring);
+    restoreSnapshot(ws.layer_state);
+    setIsWorkspaceLibraryOpen(false);
   };
 
-  // Restore saved workspace
-  const handleRestoreWorkspace = (ws: any) => {
-    try {
-      if (ws.aoi_geojson?.coordinates && ws.aoi_geojson.coordinates.length > 0) {
-        setCoords(ws.aoi_geojson.coordinates);
-      }
-      if (ws.layer_state) {
-        const ls = ws.layer_state;
-        if (ls.startDate) setStartDate(ls.startDate);
-        if (ls.endDate) setEndDate(ls.endDate);
-        if (ls.cloudCover !== undefined) setCloudCover(ls.cloudCover);
-        if (ls.selectedSensor) setSelectedSensor(ls.selectedSensor);
-        if (ls.activeLayer) setActiveLayer(ls.activeLayer);
-        if (ls.tileUrls) setTileUrls(ls.tileUrls);
-        if (ls.statistics) {
-          setStatistics(ls.statistics);
-          setAnalyticsExpanded(true);
-        }
-        if (ls.totalAreaHa !== undefined) setTotalAreaHa(ls.totalAreaHa);
-        if (ls.aoiAreaHa !== undefined) setAoiAreaHa(ls.aoiAreaHa);
-        if (ls.selectedLocation) setSelectedLocation(ls.selectedLocation);
-        if (ls.mapCenter && Array.isArray(ls.mapCenter)) {
-          setMapCenter(ls.mapCenter);
-          setMapZoom(ls.mapZoom || 12);
-        }
-      }
-      setDismissedInvite(true);
-      setIsWorkspaceLibraryOpen(false);
-      setSuccessMessage(`Restored analysis "${ws.name}" on the map.`);
-    } catch (err: any) {
-      setErrorMessage(`Failed to restore workspace: ${err.message}`);
-    }
-  };
-
-  // Delete saved workspace
-  const handleDeleteWorkspace = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteWorkspace = (id: string) => {
     setSavedWorkspaces(prev => prev.filter(w => w.id !== id));
-    setSuccessMessage("Saved analysis removed.");
-  };
-
-  // Handle Smart Select (SAM) Click
-  const handleSmartSelectClick = async (lat: number, lng: number) => {
-    setSmartSelectLoading(true);
-    setErrorMessage(null);
-    try {
-      const response = await fetch(`${API_BASE}/api/ai/sam-segment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          point: [lng, lat],
-          tolerance_radius_m: 80.0,
-          feature_category: 'auto',
-          aoi_coords: coords.length > 0 ? coords : null,
-        }),
-      });
-
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.detail || 'Smart select segmentation failed.');
-      }
-
-      const feature = await response.json();
-      const extractedCoords = feature.geometry.coordinates[0];
-      handleAOIDrawn(extractedCoords);
-      setSuccessMessage(
-        `SAM Smart Select: Extracted ${feature.properties.name} (${feature.properties.area_ha} ha, compactness ${feature.properties.compactness}).`
-      );
-    } catch (err: any) {
-      console.error("Smart select error:", err);
-      setErrorMessage(err.message || "Failed to segment feature.");
-    } finally {
-      setSmartSelectLoading(false);
-    }
   };
 
   // Handle Building Extraction
   const extractBuildingFootprints = async () => {
     if (coords.length === 0) {
-      setErrorMessage("Please define an Area of Interest (AOI) boundary first.");
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
 
@@ -1303,7 +707,7 @@ export default function Home() {
           start_date: startDate,
           end_date: endDate,
           cloud_cover: cloudCover,
-          regularize: regularizeBuildings,
+          regularize: true,
           min_building_area_m2: 40.0,
         }),
       });
@@ -1317,9 +721,6 @@ export default function Home() {
       setBuildingFootprints(data);
       setBuildingStats(data.summary);
       setShowBuildingLayer(true);
-      setSuccessMessage(
-        `Extracted & regularized ${data.summary.building_count} building footprints (${data.summary.total_footprint_ha} ha total).`
-      );
     } catch (err: any) {
       console.error("Building extraction error:", err);
       setErrorMessage(err.message || "Failed to extract building footprints.");
@@ -1328,67 +729,10 @@ export default function Home() {
     }
   };
 
-  // Fetch AI Quality Score
-  const fetchQualityScore = async () => {
-    if (coords.length === 0) return;
-    setQualityLoading(true);
-    try {
-      const response = await fetch(`${API_BASE}/api/ai/quality-assessment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          coords,
-          cloud_cover: cloudCover,
-        }),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setAiQualityMetrics(data);
-      }
-    } catch (e) {
-      console.error("Quality score error:", e);
-    } finally {
-      setQualityLoading(false);
-    }
-  };
-
-  // Trigger Super-Resolution (4x 10m -> 2.5m)
-  const triggerSuperResolution = async () => {
-    if (coords.length === 0) {
-      setErrorMessage("Please define an Area of Interest (AOI) boundary first.");
-      return;
-    }
-    setLoadingSuperRes(true);
-    setErrorMessage(null);
-    try {
-      const response = await fetch(`${API_BASE}/api/ai/super-resolution`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          coords,
-          start_date: startDate,
-          end_date: endDate,
-          cloud_cover: cloudCover,
-        }),
-      });
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.detail || "Super-resolution enhancement failed.");
-      }
-      const data = await response.json();
-      setSuperResData(data);
-      setSuccessMessage(`Super-resolution complete: 4× upscaled to 2.5m (+${data.metrics.sharpness_improvement_pct}% sharpness).`);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Super-resolution failed.");
-    } finally {
-      setLoadingSuperRes(false);
-    }
-  };
-
   // Trigger Water Dynamics Analysis
   const triggerWaterDynamics = async () => {
     if (coords.length === 0) {
-      setErrorMessage("Please define an Area of Interest (AOI) boundary first.");
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
     setLoadingWaterDynamics(true);
@@ -1410,7 +754,6 @@ export default function Home() {
       }
       const data = await response.json();
       setWaterDynamicsData(data);
-      setSuccessMessage(`Water dynamics evaluated: max ${data.max_water_extent_ha} ha, flood risk: ${data.flood_risk.rating}.`);
     } catch (err: any) {
       setErrorMessage(err.message || "Water dynamics analysis failed.");
     } finally {
@@ -1418,44 +761,10 @@ export default function Home() {
     }
   };
 
-  // Trigger Canopy Height Estimation
-  const triggerCanopyHeight = async () => {
-    if (coords.length === 0) {
-      setErrorMessage("Please define an Area of Interest (AOI) boundary first.");
-      return;
-    }
-    setLoadingCanopyHeight(true);
-    setErrorMessage(null);
-    try {
-      const response = await fetch(`${API_BASE}/api/ai/canopy-height`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          coords,
-          start_date: startDate,
-          end_date: endDate,
-          cloud_cover: cloudCover,
-          forest_stats: statistics,
-        }),
-      });
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.detail || "Canopy height estimation failed.");
-      }
-      const data = await response.json();
-      setCanopyHeightData(data);
-      setSuccessMessage(`Canopy height estimated: mean ${data.mean_canopy_height_m}m, ${data.biomass_and_carbon.total_biomass_tonnes} t biomass.`);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Canopy height estimation failed.");
-    } finally {
-      setLoadingCanopyHeight(false);
-    }
-  };
-
   // Feature 1: Trigger Topographic & Terrain Slope Engine (DEM)
   const triggerAnalyzeTerrain = async () => {
     if (coords.length === 0) {
-      setErrorMessage("Please define an Area of Interest (AOI) boundary first.");
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
     setLoadingTerrain(true);
@@ -1485,7 +794,6 @@ export default function Home() {
         }));
         setActiveLayer('slope');
       }
-      setSuccessMessage(`Topographic analysis ready: ${data.elevation.relief_m}m relief, mean slope ${data.slope.mean_deg}°.`);
     } catch (err: any) {
       setErrorMessage(err.message || "Terrain analysis failed.");
     } finally {
@@ -1514,12 +822,6 @@ export default function Home() {
       }
       const data = await response.json();
       setElevationProfileData(data);
-      const routeLabel = data.summary?.route_title || (startLocation && endLocation ? `${startLocation} → ${endLocation}` : null);
-      if (routeLabel) {
-        setSuccessMessage(`Topography elevation profile computed: ${routeLabel} (${data.summary.total_distance_km} km).`);
-      } else {
-        setSuccessMessage(`Elevation transect profile computed across ${data.summary.total_distance_km} km.`);
-      }
     } catch (err: any) {
       setErrorMessage(err.message || "Failed to compute elevation transect profile.");
     } finally {
@@ -1530,7 +832,7 @@ export default function Home() {
   // Feature 2: Trigger Multispectral Indices Explorer (NDBI, MNDWI, NBR)
   const triggerAnalyzeSpectral = async () => {
     if (coords.length === 0) {
-      setErrorMessage("Please define an Area of Interest (AOI) boundary first.");
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
     setLoadingSpectral(true);
@@ -1558,7 +860,6 @@ export default function Home() {
         nbr: data.nbr?.tile_url,
       }));
       setActiveLayer('ndbi');
-      setSuccessMessage(`Spectral indices ready: NDBI built-up ${data.ndbi.built_percentage}%, MNDWI water ${data.mndwi.water_percentage}%.`);
     } catch (err: any) {
       setErrorMessage(err.message || "Spectral analysis failed.");
     } finally {
@@ -1587,7 +888,6 @@ export default function Home() {
       }
       const data: SpectralPixelData = await response.json();
       setSpectralPixelData(data);
-      setSuccessMessage(`Sampled spectrum at ${lat.toFixed(4)}°, ${lng.toFixed(4)}°: ${data.profile.signature}.`);
     } catch (err: any) {
       setErrorMessage(err.message || "Pixel inspection failed.");
     } finally {
@@ -1617,7 +917,6 @@ export default function Home() {
       }
       const data: PixelTimelineData = await response.json();
       setTimelineData(data);
-      setSuccessMessage(`Extracted 5-year timeline at ${lat.toFixed(4)}°, ${lng.toFixed(4)}° (${data.trajectory.badge}).`);
     } catch (err: any) {
       setErrorMessage(err.message || "Timeline extraction failed.");
     } finally {
@@ -1633,7 +932,7 @@ export default function Home() {
     eYear: number = 2024
   ) => {
     if (coords.length === 0) {
-      setErrorMessage('Please draw or select an Area of Interest first.');
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
 
@@ -1665,9 +964,6 @@ export default function Home() {
         changeMagnitude: data.tile_urls?.magnitude,
       }));
       setActiveLayer('change_year');
-      setSuccessMessage(
-        `Disturbance analysis completed: ${data.total_disturbed_ha} ha (${data.disturbed_percentage}%) disturbed over ${sYear}-${eYear}.`
-      );
     } catch (err: any) {
       setErrorMessage(err.message || 'Disturbance analysis failed.');
     } finally {
@@ -1678,7 +974,7 @@ export default function Home() {
   // Roadmap Item 2: Fetch ERA5 Climate Reanalysis Context
   const fetchClimateContext = async () => {
     if (coords.length === 0) {
-      setErrorMessage("Please draw or select an Area of Interest first to analyze climate context.");
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
     setLoadingClimate(true);
@@ -1705,10 +1001,6 @@ export default function Home() {
         climatePrecip: data.precipitation_tile_url,
         climateSoil: data.soil_moisture_tile_url,
       }));
-      setSuccessMessage(
-        `ERA5 Climate Reanalysis complete: ${data.mean_temperature_c}°C mean temp, ${data.total_precipitation_mm}mm total rainfall (${data.climate_classification}).`
-      );
-      setAnalyticsExpanded(true);
     } catch (err: any) {
       setErrorMessage(err.message || "Failed to analyze ERA5 climate context.");
     } finally {
@@ -1748,25 +1040,8 @@ export default function Home() {
         }
       }
 
-      const ls = projectData.layer_state;
-      if (ls) {
-        if (ls.startDate) setStartDate(ls.startDate);
-        if (ls.endDate) setEndDate(ls.endDate);
-        if (ls.cloudCover !== undefined) setCloudCover(ls.cloudCover);
-        if (ls.selectedSensor) setSelectedSensor(ls.selectedSensor);
-        if (ls.modelType) setModelType(ls.modelType);
-        if (ls.numTrees) setNumTrees(ls.numTrees);
-        if (ls.samplePoints) setSamplePoints(ls.samplePoints);
-        if (ls.activeLayer) setActiveLayer(ls.activeLayer);
-        if (ls.tileUrls) setTileUrls(ls.tileUrls);
-        if (ls.statistics) {
-          setStatistics(ls.statistics);
-          setAnalyticsExpanded(true);
-        }
-        if (ls.totalAreaHa !== undefined) setTotalAreaHa(ls.totalAreaHa);
-      }
-
-      setSuccessMessage(`Loaded project: "${projectData.title}"`);
+      restoreSnapshot(projectData.layer_state);
+      setSuccessMessage(`Opened “${projectData.title}”.`);
     } catch (err: any) {
       console.warn("Could not load project:", err);
       setErrorMessage(`Failed to restore project: ${err.message}`);
@@ -1784,10 +1059,7 @@ export default function Home() {
       const result = await parseVectorFile(file);
       if (result.coordinates && result.coordinates.length >= 3) {
         handleAOIDrawn(result.coordinates);
-        const detailInfo = result.info ? ` (${result.info})` : '';
-        setSuccessMessage(
-          `Imported ${result.format} AOI from "${file.name}" with ${result.coordinates.length} vertices${detailInfo}.`
-        );
+        setSuccessMessage(`Imported the outline from ${file.name}.`);
       } else {
         throw new Error(`Could not extract valid polygon coordinates from "${file.name}".`);
       }
@@ -1799,325 +1071,110 @@ export default function Home() {
     }
   };
 
-  // Fetch Sentinel-2 Tile Layers
-  const fetchSatelliteImagery = async () => {
-    if (coords.length === 0) {
-      setErrorMessage("Please draw or upload an Area of Interest (AOI) boundary first.");
-      return;
-    }
-    if (aoiAreaHa !== null && aoiAreaHa > MAX_AOI_HA) {
-      setErrorMessage(`AOI area (${aoiAreaHa.toFixed(1)} ha) exceeds the 50,000 ha open-access limit. Please delineate a smaller boundary before fetching imagery.`);
-      return;
-    }
-    if (temporalValidationMessage) {
-      setErrorMessage(temporalValidationMessage);
-      return;
-    }
-
-    setLoadingMapId(true);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    const startTime = performance.now();
-
-    try {
-      if (selectedSensor === 'landsat') {
-        const response = await fetch(`${API_BASE}/api/landsat/map-id`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            coords,
-            start_date: startDate,
-            end_date: endDate,
-            cloud_percentage: cloudCover
-          })
-        });
-
-        if (!response.ok) {
-          const err = await response.json();
-          throw new Error(err.detail || "Failed to fetch Landsat imagery.");
-        }
-
-        const data = await response.json();
-        const tcUrl = data.true_color_url || data.true_color_tile_url;
-        const fcUrl = data.false_color_url || data.false_color_tile_url;
-        const ndviUrl = data.ndvi_url || data.ndvi_tile_url;
-
-        setTileUrls(prev => ({
-          ...prev,
-          landsatTrueColor: tcUrl,
-          landsatFalseColor: fcUrl,
-          landsatNdvi: ndviUrl,
-          trueColor: tcUrl,
-          falseColor: fcUrl,
-          ndvi: ndviUrl
-        }));
-        setActiveLayer('true_color');
-        const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-        setProcessingTime(parseFloat(elapsed));
-        setSuccessMessage(`Landsat 8/9 composite generated in ${elapsed}s (30m GSD).`);
-        setPhase3Open(true);
-        setLeftRailCollapsed(false);
-        return;
-      }
-
-      if (!compareMode) {
-        const response = await fetch(`${API_BASE}/api/gee/map-id`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            coords,
-            start_date: startDate,
-            end_date: endDate,
-            cloud_cover: cloudCover,
-            cloud_mask_type: cloudMaskType,
-            mask_shadows: maskShadows,
-            seasonal_filter: seasonalFilter
-          })
-        });
-
-        if (!response.ok) {
-          const err = await response.json();
-          throw new Error(err.detail || "Failed to fetch satellite imagery.");
-        }
-
-        const data = await response.json();
-        setTileUrls(prev => ({
-          ...prev,
-          trueColor: data.true_color_tile_url,
-          falseColor: data.false_color_tile_url,
-          ndvi: data.ndvi_tile_url,
-          sar: data.sar_tile_url
-        }));
-      } else {
-        const [resA, resB] = await Promise.all([
-          fetch(`${API_BASE}/api/gee/map-id`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              coords,
-              start_date: startDate,
-              end_date: endDate,
-              cloud_cover: cloudCover,
-              cloud_mask_type: cloudMaskType,
-              mask_shadows: maskShadows,
-              seasonal_filter: seasonalFilter
-            })
-          }),
-          fetch(`${API_BASE}/api/gee/map-id`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              coords,
-              start_date: compareStartDate,
-              end_date: compareEndDate,
-              cloud_cover: cloudCover,
-              cloud_mask_type: cloudMaskType,
-              mask_shadows: maskShadows,
-              seasonal_filter: seasonalFilter
-            })
-          })
-        ]);
-
-        if (!resA.ok || !resB.ok) {
-          const errA = !resA.ok ? await resA.json() : {};
-          const errB = !resB.ok ? await resB.json() : {};
-          throw new Error(errA.detail || errB.detail || "Failed to fetch satellite imagery.");
-        }
-
-        const dataA = await resA.json();
-        const dataB = await resB.json();
-
-        setTileUrls(prev => ({
-          ...prev,
-          trueColor: dataA.true_color_tile_url,
-          falseColor: dataA.false_color_tile_url,
-          ndvi: dataA.ndvi_tile_url,
-          sar: dataA.sar_tile_url,
-          baselineTrueColor: dataB.true_color_tile_url,
-          baselineFalseColor: dataB.false_color_tile_url,
-          baselineNdvi: dataB.ndvi_tile_url
-        }));
-      }
-
-      const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-      setProcessingTime(parseFloat(elapsed));
-      setActiveLayer('true_color');
-      setSuccessMessage(`Sentinel-2 cloud-free composites fetched in ${elapsed}s.`);
-      setPhase3Open(true);
-      setLeftRailCollapsed(false);
-      fetchQualityScore();
-    } catch (e: any) {
-      setErrorMessage(e.message || "An error occurred fetching GEE map tiles.");
-    } finally {
-      setLoadingMapId(false);
+  /** Cloud-free imagery for the area and dates */
+  const loadImagery = async (isCurrent: () => boolean) => {
+    const window = { coords, start_date: startDate, end_date: endDate };
+    if (selectedSensor === 'landsat') {
+      const d = await api<Record<string, string>>('/api/landsat/map-id', { body: { ...window, cloud_percentage: cloudCover } });
+      if (!isCurrent()) return;
+      const trueColor = d.true_color_url || d.true_color_tile_url;
+      const falseColor = d.false_color_url || d.false_color_tile_url;
+      const ndvi = d.ndvi_url || d.ndvi_tile_url;
+      setTileUrls(prev => ({ ...prev, trueColor, falseColor, ndvi, landsatTrueColor: trueColor, landsatFalseColor: falseColor, landsatNdvi: ndvi }));
+    } else {
+      const d = await api<Record<string, string>>('/api/gee/map-id', {
+        body: { ...window, cloud_cover: cloudCover, cloud_mask_type: cloudMaskType, mask_shadows: maskShadows },
+      });
+      if (!isCurrent()) return;
+      setTileUrls(prev => ({ ...prev, trueColor: d.true_color_tile_url, falseColor: d.false_color_tile_url, ndvi: d.ndvi_tile_url, sar: d.sar_tile_url }));
+      // Nice to know, never worth an error of its own
+      api<NonNullable<typeof imageQuality>>('/api/ai/quality-assessment', { body: { ...window, cloud_cover: cloudCover } })
+        .then((q) => { if (isCurrent()) setImageQuality(q); })
+        .catch(() => {});
     }
   };
 
-  // Run LULC classification
-  const runClassification = async () => {
-    if (coords.length === 0) {
-      setErrorMessage("Please draw or upload an Area of Interest (AOI) boundary first.");
-      return;
-    }
-    if (aoiAreaHa !== null && aoiAreaHa > MAX_AOI_HA) {
-      setErrorMessage(`AOI area (${aoiAreaHa.toFixed(1)} ha) exceeds the 50,000 ha open-access limit. Please delineate a smaller boundary before running classification.`);
-      return;
-    }
-    if (temporalValidationMessage) {
-      setErrorMessage(temporalValidationMessage);
-      return;
-    }
+  /** Imagery and land cover in one go. The image shows as soon as it is ready; the class map replaces it. */
+  const analyse = async (withCorrections: Correction[] = corrections) => {
+    if (coords.length === 0) { setErrorMessage('Draw an area on the map first.'); return; }
+    if (overLimit) { setErrorMessage(`This area is over the ${MAX_AOI_HA.toLocaleString()} ha limit. Draw a smaller one.`); return; }
+    if (dateProblem) { setErrorMessage(dateProblem); return; }
 
-    setLoadingClassify(true);
+    // Dynamic World is a ready-made map, so there is nothing for corrections to teach
+    const settings = withCorrections.length && modelType === 'dynamic_world' ? { ...classifierSettings, model_type: 'random_forest' as const } : classifierSettings;
+    if (settings !== classifierSettings) setModelType('random_forest');
+
+    runId.current += 1;
+    const id = runId.current;
+    const isCurrent = () => runId.current === id;
+    // eslint-disable-next-line react-hooks/purity -- analyse only runs from handlers and a queued effect
+    const started = performance.now();
+    const hadImage = !!tileUrls.trueColor && withCorrections.length > 0;
+
     setErrorMessage(null);
     setSuccessMessage(null);
-    setStatistics(undefined);
-    setReferenceStatistics(undefined);
-    const startTime = performance.now();
+    setAnalysisFailed(false);
+    setConfidenceVisible(false);
+    setActiveTool('pan');
+    setStages({ imagery: hadImage ? 'done' : 'running', classify: 'running' });
+    if (isPhone()) showPanel('map');
+    else showPanel('results');
+    window.dispatchEvent(new CustomEvent('map-fit-area', { detail: { force: true } }));
 
-    try {
-      const payloadA = {
-        coords,
-        start_date: startDate,
-        end_date: endDate,
-        cloud_cover: cloudCover,
-        num_trees: numTrees,
-        sample_points: samplePoints,
-        model_type: modelType,
-        cloud_mask_type: cloudMaskType,
-        mask_shadows: maskShadows,
-        seasonal_filter: seasonalFilter,
-        use_sar_fusion: useSarFusion,
-        sensor: selectedSensor,
-        custom_training_data: customTrainingData || undefined
-      };
+    let classified = false;
+    const imagery = hadImage ? Promise.resolve() : loadImagery(isCurrent)
+      .then(() => {
+        if (!isCurrent()) return;
+        setStages(prev => prev && { ...prev, imagery: 'done' });
+        if (!classified) setActiveLayer('true_color');
+      })
+      .catch((e: Error) => {
+        if (!isCurrent()) return;
+        setStages(prev => prev && { ...prev, imagery: 'failed' });
+        setErrorMessage(e.message);
+      });
 
-      if (!compareMode) {
-        const response = await fetch(`${API_BASE}/api/gee/classify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payloadA)
-        });
-
-        if (!response.ok) {
-          const err = await response.json();
-          throw new Error(err.detail || "Classification failed.");
-        }
-
-        const data = await response.json();
-        setTileUrls(prev => ({
-          ...prev,
-          classified: data.tile_url
-        }));
-        setStatistics(data.statistics);
-        setTotalAreaHa(data.total_area_ha);
-        setActiveLayer('classified');
-        setConfidenceVisible(true);
-        
-        // Auto-collapse sidebars and toolstrip so map and results take center stage
-        setLeftRailCollapsed(true);
-        setRightRailCollapsed(true);
-        setToolstripCollapsed(true);
-        setAnalyticsExpanded(true);
-        
-        const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-        setProcessingTime(parseFloat(elapsed));
-        const customBadge = data.training_source === 'custom_field_samples'
-          ? ` with ${data.sample_count} user ground-truth points (${data.training_accuracy ? data.training_accuracy + '% accuracy' : ''})`
-          : '';
-        setSuccessMessage(`Classification completed in ${elapsed}s (${Object.keys(data.statistics).length} classes)${customBadge}.`);
-      } else {
-        const payloadB = {
-          ...payloadA,
-          start_date: compareStartDate,
-          end_date: compareEndDate
-        };
-
-        const [resA, resB] = await Promise.all([
-          fetch(`${API_BASE}/api/gee/classify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payloadA)
-          }),
-          fetch(`${API_BASE}/api/gee/classify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payloadB)
-          })
-        ]);
-
-        if (!resA.ok || !resB.ok) {
-          const errA = !resA.ok ? await resA.json() : {};
-          const errB = !resB.ok ? await resB.json() : {};
-          throw new Error(errA.detail || errB.detail || "One of the temporal classifications failed.");
-        }
-
-        const dataA = await resA.json();
-        const dataB = await resB.json();
-
-        setTileUrls(prev => ({
-          ...prev,
-          classified: dataA.tile_url,
-          baselineClassified: dataB.tile_url
-        }));
-        setStatistics(dataA.statistics);
-        setReferenceStatistics(dataB.statistics);
-        setTotalAreaHa(dataA.total_area_ha);
-        setActiveLayer('classified');
-        setConfidenceVisible(true);
-        
-        // Auto-collapse sidebars and toolstrip so map and results take center stage
-        setLeftRailCollapsed(true);
-        setRightRailCollapsed(true);
-        setToolstripCollapsed(true);
-        setAnalyticsExpanded(true);
-        
-        const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-        setProcessingTime(parseFloat(elapsed));
-        setSuccessMessage(`Temporal classification completed in ${elapsed}s.`);
-
-        // Fetch Deep Learning Transition Matrix & Trajectories
-        try {
-          const transRes = await fetch(`${API_BASE}/api/ai/deep-change-detection`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              coords,
-              target_start_date: startDate,
-              target_end_date: endDate,
-              baseline_start_date: compareStartDate,
-              baseline_end_date: compareEndDate,
-              cloud_cover: cloudCover,
-              target_stats: dataA.statistics,
-              baseline_stats: dataB.statistics,
-            }),
-          });
-          if (transRes.ok) {
-            const transData = await transRes.json();
-            setTransitionData(transData);
-          }
-        } catch (transErr) {
-          console.error("Failed to fetch transition matrix:", transErr);
-        }
+    const classify = api<ResultMeta & {
+      tile_url: string; confidence_tile_url: string; confidence: Confidence; statistics: Record<string, ClassData>; total_area_ha: number;
+    }>('/api/gee/classify', {
+      body: { ...settings, coords, start_date: startDate, end_date: endDate, corrections: withCorrections.length ? withCorrections : undefined },
+    }).then((d) => {
+      if (!isCurrent()) return;
+      classified = true;
+      const { tile_url, confidence_tile_url, confidence: conf, statistics: stats, total_area_ha, ...meta } = d;
+      setTileUrls(prev => ({ ...prev, classified: tile_url, confidence: confidence_tile_url }));
+      setConfidence(conf);
+      setStatistics(stats);
+      setTotalAreaHa(total_area_ha);
+      setResultMeta(meta);
+      setResultSettings(JSON.stringify([startDate, endDate, settings]));
+      setActiveLayer('classified');
+      setProcessingTime(Math.round((performance.now() - started) / 1000));
+      if (withCorrections.length && meta.corrections_matched != null) {
+        const n = withCorrections.length;
+        setSuccessMessage(`${meta.corrections_matched} of ${n} corrected ${n === 1 ? 'spot now matches' : 'spots now match'}.`);
       }
-    } catch (e: any) {
-      const rawMsg = e.message || "An error occurred during classification.";
-      const lower = rawMsg.toLowerCase();
-      if (lower.includes("only one class") || lower.includes("single land cover class") || lower.includes("homogeneous")) {
-        setSingleClassPromptOpen(true);
-        setErrorMessage("Single land cover class detected: Expand your Area of Interest to include diverse landscape features.");
-      } else {
-        setErrorMessage(rawMsg);
-      }
-    } finally {
-      setLoadingClassify(false);
-    }
+    }).catch((e: Error) => {
+      if (!isCurrent()) return;
+      setStages(prev => prev && { ...prev, classify: 'failed' });
+      setAnalysisFailed(true);
+      const oneClass = /only one class|single land cover class|homogeneous/i.test(e.message);
+      setErrorMessage(oneClass
+        ? 'Only one kind of land cover was found, and the classifier needs at least two to learn from. Make the area larger, or draw it across a boundary such as a shore or a town edge.'
+        : e.message);
+    });
+
+    await Promise.all([imagery, classify]);
+    if (!isCurrent()) return;
+    setStages(null);
+    // Centre the finished map unless the user has moved it to look at something
+    window.dispatchEvent(new CustomEvent('map-fit-area', { detail: { force: false } }));
   };
 
   // Handle Dynamic Downloads
-  const triggerDownload = async () => {
+  const triggerDownload = async (downloadFormat: DownloadFormat) => {
     if (coords.length === 0) {
-      setErrorMessage("Please select an AOI and run classification before downloading.");
+      setErrorMessage('Draw an area on the map first.');
       return;
     }
 
@@ -2145,7 +1202,7 @@ export default function Home() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        setSuccessMessage("Jupyter Notebook (.ipynb) exported! Open in JupyterLab, Google Colab, or VS Code.");
+        setSuccessMessage('Notebook saved. Open it in JupyterLab, Colab or VS Code.');
       } catch (err: any) {
         setErrorMessage(err.message || "Failed to generate Jupyter Notebook.");
       }
@@ -2159,16 +1216,7 @@ export default function Home() {
       const response = await fetch(`${API_BASE}/api/gee/download-url`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          coords,
-          start_date: startDate,
-          end_date: endDate,
-          cloud_cover: cloudCover,
-          num_trees: numTrees,
-          sample_points: samplePoints,
-          model_type: modelType,
-          export_format: downloadFormat
-        })
+        body: JSON.stringify({ ...classifierSettings, coords, start_date: startDate, end_date: endDate, corrections: corrections.length ? corrections : undefined, export_format: downloadFormat })
       });
 
       if (!response.ok) {
@@ -2189,7 +1237,7 @@ export default function Home() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        setSuccessMessage("GeoJSON vectors exported successfully!");
+        setSuccessMessage('GeoJSON saved.');
       } else if (downloadFormat === 'kmz') {
         if (!data.kmz_base64) {
           throw new Error("Backend was unable to bundle the 3D classification raster into the KMZ archive. Please verify server connection.");
@@ -2210,7 +1258,7 @@ export default function Home() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        setSuccessMessage("KMZ exported successfully! Open this .kmz file in Google Earth Desktop or Web to see the 3D classification overlay.");
+        setSuccessMessage('KMZ saved. Open it in Google Earth.');
       } else if (downloadFormat === 'kml') {
         const kmlText = data.kml_data || "";
         const blob = new Blob([kmlText], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8' });
@@ -2223,7 +1271,7 @@ export default function Home() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        setSuccessMessage("KML Placemark exported! (Note: For 3D terrain overlay without network/API restrictions, use the KMZ format).");
+        setSuccessMessage('KML saved.');
       } else if (data.download_url) {
         const a = document.createElement('a');
         a.href = data.download_url;
@@ -2233,7 +1281,6 @@ export default function Home() {
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        setSuccessMessage(`${downloadFormat === 'geotiff' ? 'GeoTIFF' : 'PNG'} export initiated! Check your downloads.`);
       }
     } catch (e: any) {
       setErrorMessage(e.message || "An error occurred during file download.");
@@ -2242,14 +1289,10 @@ export default function Home() {
     }
   };
 
-  const printReport = () => {
-    window.print();
-  };
-
   // Feature 5: Automated PDF Executive Summary Briefing Generator
   const triggerPdfBriefing = async () => {
     if (coords.length === 0 || !statistics) {
-      setErrorMessage("Please select an Area of Interest and run classification before generating an executive briefing.");
+      setErrorMessage("Analyse the area first, then make the briefing.");
       return;
     }
 
@@ -2269,8 +1312,7 @@ export default function Home() {
           cloud_cover: cloudCover,
           model_type: modelType,
           cloud_mask_type: cloudMaskType,
-          seasonal_filter: seasonalFilter,
-          location_name: selectedAreaId ? SAVED_AREAS.find(a => a.id === selectedAreaId)?.name : (selectedLocation?.label || undefined)
+          location_name: selectedLocation?.label || areaName
         })
       });
 
@@ -2289,7 +1331,7 @@ export default function Home() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setSuccessMessage("Executive Briefing PDF generated and downloaded successfully!");
+      setSuccessMessage('PDF briefing saved.');
     } catch (err: any) {
       console.error("PDF Briefing Error:", err);
       setErrorMessage(err.message || "Failed to generate PDF briefing.");
@@ -2298,185 +1340,53 @@ export default function Home() {
     }
   };
 
-  // Generate automated environmental insights
-  const getEnvironmentalReport = () => {
-    if (!statistics) return null;
-
-    const statsArray = Object.entries(statistics).map(([name, val]) => ({
-      name,
-      ...val
-    }));
-
-    if (statsArray.length === 0) return null;
-
-    const dominant = [...statsArray].sort((a, b) => (b.area_ha || 0) - (a.area_ha || 0))[0];
-    if (!dominant) return null;
-
-    const forestPct = statistics['Forest']?.percentage || 0;
-    const grassPct = statistics['Grass']?.percentage || 0;
-    const wetlandPct = statistics['Wetland']?.percentage || 0;
-    const urbanPct = statistics['Urban']?.percentage || 0;
-    const waterPct = statistics['Water']?.percentage || 0;
-
-    const naturalIndex = forestPct + grassPct + wetlandPct + waterPct;
-
-    let healthStatus = "Moderate Ecological Health";
-    let healthColor = "text-[#C8834C] border-[#C8834C]/30 bg-[#C8834C]/5";
-    
-    if (naturalIndex > 75) {
-      healthStatus = "High Ecological Quality";
-      healthColor = "text-[#7FA35C] border-[#7FA35C]/30 bg-[#7FA35C]/5";
-    } else if (urbanPct > 40) {
-      healthStatus = "Critical Urban Heat Island Risk";
-      healthColor = "text-[#C56A5A] border-[#C56A5A]/30 bg-[#C56A5A]/5";
-    }
-
-    const recommendations = [];
-    if (urbanPct > 20) {
-      recommendations.push("Implement Sustainable Urban Drainage Systems (SUDS) to manage stormwater runoff in Built-up zones.");
-      recommendations.push("Establish cool roof and urban green belt initiatives to reduce municipal Heat Island effects.");
-    }
-    if (forestPct < 15) {
-      recommendations.push("Prioritize native tree planting campaigns to bolster canopy cover and support biodiversity.");
-    } else {
-      recommendations.push("Establish structural forest management borders to protect dense tree stands from encroachment.");
-    }
-
-    return {
-      dominantClass: dominant?.name || 'N/A',
-      dominantPct: dominant?.percentage || 0,
-      naturalIndex: Math.round(naturalIndex),
-      urbanPct,
-      healthStatus,
-      healthColor,
-      recommendations
-    };
-  };
-
-  const reportInsights = getEnvironmentalReport();
-
-  const getSmartResultSummary = (): SmartInsight[] => {
-    if (!statistics) return [];
-
-    const insights: SmartInsight[] = [];
-    const totalHa = totalAreaHa || Object.values(statistics).reduce((total, item) => total + item.area_ha, 0);
-    const stabilityLimit = Math.max(1, totalHa * 0.01);
-    const currentUrban = getSingleClassArea(statistics, 'Urban');
-    const currentVegetation = getClassArea(statistics, VEGETATION_CLASSES);
-
-    if (compareMode && referenceStatistics) {
-      const urbanChange = currentUrban - getSingleClassArea(referenceStatistics, 'Urban');
-      const vegetationChange = currentVegetation - getClassArea(referenceStatistics, VEGETATION_CLASSES);
-
-      insights.push({
-        label: 'Urban Change',
-        value: `${urbanChange >= 0 ? '+' : '-'}${formatHectares(urbanChange)}`,
-        detail: urbanChange > stabilityLimit
-          ? `Urban increased by ${formatHectares(urbanChange)} compared with ${compareStartDate.slice(0, 4)}.`
-          : 'Urban footprint is stable across both periods.',
-        tone: urbanChange > stabilityLimit ? 'warning' : 'positive',
-      });
-
-      insights.push({
-        label: 'Vegetation Shift',
-        value: `${vegetationChange >= 0 ? '+' : '-'}${formatHectares(vegetationChange)}`,
-        detail: vegetationChange < -stabilityLimit
-          ? `Vegetation loss is the main ecological concern; review highlighted cells.`
-          : 'Vegetation classes are broadly stable.',
-        tone: vegetationChange < -stabilityLimit ? 'critical' : 'positive',
-      });
-    } else {
-      const dominant = Object.entries(statistics)
-        .map(([className, data]) => ({ className, ...data }))
-        .sort((a, b) => b.area_ha - a.area_ha)[0];
-      const vegetationPct = totalHa > 0 ? Math.round((currentVegetation / totalHa) * 100) : 0;
-      const urbanPct = totalHa > 0 ? Math.round((currentUrban / totalHa) * 100) : 0;
-
-      if (dominant) {
-        insights.push({
-          label: 'Dominant Cover',
-          value: dominant.className,
-          detail: `${dominant.className} covers ${dominant.area_ha.toLocaleString()} ha (${dominant.percentage}%) of the AOI.`,
-          tone: dominant.className === 'Urban' ? 'warning' : 'neutral',
-        });
-      }
-
-      insights.push({
-        label: 'Vegetation Footprint',
-        value: `${currentVegetation.toLocaleString()} ha`,
-        detail: `Vegetated classes account for about ${vegetationPct}% of the mapped area.`,
-        tone: vegetationPct >= 50 ? 'positive' : 'neutral',
-      });
-
-      insights.push({
-        label: 'Urban Footprint',
-        value: `${currentUrban.toLocaleString()} ha`,
-        detail: urbanPct > 35 ? 'Built-up coverage is high; review runoff.' : 'Built-up coverage is moderate.',
-        tone: urbanPct > 35 ? 'warning' : 'positive',
-      });
-    }
-
-    insights.push({
-      label: 'Uncertainty Review',
-      value: `${confidenceReview.reviewCells}/${confidenceReview.totalCells} cells`,
-      detail: confidenceReview.reviewCells > 0
-        ? `Confidence mask flags ${confidenceReview.reviewShare}% of cells below ${confidenceThreshold}%.`
-        : `No cells fall below the ${confidenceThreshold}% threshold.`,
-      tone: confidenceReview.criticalCells > 0 ? 'critical' : 'positive',
-    });
-
-    return insights.slice(0, 4);
-  };
-
-  const smartResultSummary = getSmartResultSummary();
-
   const layerStack = [
     {
       key: 'true_color' as const,
       label: 'True color',
-      sub: 'Sentinel-2 (10m)',
+      sub: 'As the eye sees it',
       thumbnail: '/layer-thumbnails/true_color.png',
-      hasUrl: !!(tileUrls.trueColor || tileUrls.baselineTrueColor),
+      hasUrl: !!tileUrls.trueColor,
     },
     {
       key: 'false_color' as const,
       label: 'False color',
-      sub: 'NIR composite',
+      sub: 'Near infrared, plants in red',
       thumbnail: '/layer-thumbnails/false_color.png',
-      hasUrl: !!(tileUrls.falseColor || tileUrls.baselineFalseColor),
+      hasUrl: !!tileUrls.falseColor,
     },
     {
       key: 'ndvi' as const,
       label: 'Vegetation',
       sub: 'NDVI index',
       thumbnail: '/layer-thumbnails/vegetation.png',
-      hasUrl: !!(tileUrls.ndvi || tileUrls.baselineNdvi),
+      hasUrl: !!tileUrls.ndvi,
     },
     {
       key: 'classified' as const,
       label: 'Land cover',
-      sub: 'Classified output',
+      sub: 'Classified result',
       thumbnail: '/layer-thumbnails/land_cover.png',
-      hasUrl: !!(tileUrls.classified || tileUrls.baselineClassified),
+      hasUrl: !!tileUrls.classified,
     },
     {
       key: 'slope' as const,
-      label: 'Slope stability',
-      sub: 'SRTM derived (°)',
+      label: 'Slope',
+      sub: 'Copernicus 30 m elevation, degrees',
       thumbnail: '/layer-thumbnails/slope_stability.png',
       hasUrl: !!tileUrls.slope,
     },
     {
       key: 'elevation' as const,
-      label: 'Digital elevation',
-      sub: 'Copernicus 30m DEM',
+      label: 'Elevation',
+      sub: 'Copernicus 30 m',
       thumbnail: '/layer-thumbnails/digital_elevation.png',
       hasUrl: !!tileUrls.elevation,
     },
     {
       key: 'hillshade' as const,
-      label: 'Terrain hillshade',
-      sub: '30m shaded relief',
+      label: 'Hillshade',
+      sub: 'Shaded relief, 30 m',
       thumbnail: '/layer-thumbnails/terrain_hillshade.png',
       hasUrl: !!tileUrls.hillshade,
     },
@@ -2503,67 +1413,48 @@ export default function Home() {
     },
     {
       key: 'sar' as const,
-      label: 'SAR Radar (C-band)',
-      sub: 'Cloud penetrating (VV/VH)',
+      label: 'Radar',
+      sub: 'Sentinel-1, sees through cloud',
       thumbnail: '/layer-thumbnails/sar_radar.png',
       hasUrl: !!tileUrls.sar,
     },
     {
       key: 'landsat_true_color' as const,
-      label: 'Landsat 8/9 RGB',
-      sub: '8/9 OLI/TIRS',
+      label: 'Landsat true color',
+      sub: 'Landsat 8/9, 30 m',
       thumbnail: '/layer-thumbnails/landsat_rgb.png',
       hasUrl: !!tileUrls.landsatTrueColor,
     },
   ];
 
-  const [layerVisibility, setLayerVisibility] = useState<Record<string, boolean>>({
-    none: true,
-    true_color: true,
-    false_color: true,
-    ndvi: true,
-    classified: true,
-    slope: true,
-    elevation: true,
-    hillshade: true,
-    ndbi: false,
-    mndwi: true,
-    nbr: true,
-    sar: true,
-    landsat_true_color: true,
-  });
+  // One overlay at a time; picking the active one again turns it off
+  const selectLayer = (key: string) => {
+    setConfidenceVisible(false);
+    setActiveLayer(key === activeLayer ? 'none' : key as typeof activeLayer);
+  };
 
-  const handleToggleLayer = useCallback((key: string) => {
-    if (key === 'none' || key === 'base_map') {
-      setLayerVisibility((prev) => {
-        const next = !prev.none;
-        if (next) setActiveLayer('none');
-        return { ...prev, none: next };
-      });
-      return;
+  /** What has to run before a given layer has tiles to show. */
+  const layerLoader = (key: string): { run: () => void; busy: boolean } => {
+    if (['slope', 'elevation', 'hillshade'].includes(key)) return { run: triggerAnalyzeTerrain, busy: loadingTerrain };
+    if (['ndbi', 'mndwi', 'nbr'].includes(key)) return { run: triggerAnalyzeSpectral, busy: loadingSpectral };
+    if (key === 'landsat_true_color' && selectedSensor !== 'landsat') {
+      return {
+        run: () => {
+          setSelectedSensor('landsat');
+          setShowImageOptions(true);
+          showPanel('setup');
+          setSuccessMessage('Satellite set to Landsat. Run the analysis again to load this layer.');
+        },
+        busy: false,
+      };
     }
-
-    setLayerVisibility((prev) => {
-      const next = !prev[key];
-      if (next) {
-        setActiveLayer(key as any);
-      } else if (activeLayer === key) {
-        setActiveLayer('none');
-      }
-      return { ...prev, [key]: next };
-    });
-  }, [activeLayer]);
-
-  useEffect(() => {
-    if (activeLayer && activeLayer !== 'none') {
-      setLayerVisibility((prev) => ({ ...prev, [activeLayer]: true }));
-    }
-  }, [activeLayer]);
+    return { run: () => analyse(), busy: !!stages };
+  };
 
   // Keep the address bar in sync with the current area and dates so the URL itself
   // is a shareable link to this view (read back by the ?aoi= handler on load).
   useEffect(() => {
-    if (exampleRun) return;
+    if (analysisQueued) return;
     const url = new URL(window.location.href);
     if (coords.length >= 3) {
       const compact = coords.map(([x, y]) => [Number(x.toFixed(5)), Number(y.toFixed(5))]);
@@ -2576,891 +1467,387 @@ export default function Home() {
       ['aoi', 'start', 'end', 'sensor'].forEach((k) => url.searchParams.delete(k));
     }
     url.searchParams.delete('example');
+    url.searchParams.delete('panel');
     window.history.replaceState(window.history.state, '', url.toString());
-  }, [coords, startDate, endDate, selectedSensor, exampleRun]);
+  }, [coords, startDate, endDate, selectedSensor, analysisQueued]);
 
-  // Drive the demo: once the example AOI and dates are in state, fetch imagery then classify.
+  // Run a queued analysis once its area and dates are in state
   useEffect(() => {
-    if (exampleRun !== 'pending' || coords.length === 0) return;
-    setExampleRun('running');
-    (async () => {
-      try {
-        await fetchSatelliteImagery();
-        await runClassification();
-      } finally {
-        setExampleRun(null);
-      }
-    })();
+    if (!analysisQueued || coords.length === 0) return;
+    setAnalysisQueued(false);
+    void analyse([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exampleRun, coords]);
+  }, [analysisQueued, coords]);
 
-  const readyLayersCount = layerStack.filter(l => l.hasUrl).length;
+  const extras: ExtraAnalysis[] = [
+    { id: 'terrain', label: 'Terrain and slope', busy: loadingTerrain, run: triggerAnalyzeTerrain, result: terrainData && `${terrainData.elevation.relief_m} m of relief, mean slope ${terrainData.slope.mean_deg}°` },
+    { id: 'water', label: 'Water through the year', busy: loadingWaterDynamics, run: triggerWaterDynamics, result: waterDynamicsData && `Up to ${waterDynamicsData.max_water_extent_ha} ha in ${waterDynamicsData.year}` },
+    { id: 'buildings', label: 'Building outlines', busy: extractingBuildings, run: extractBuildingFootprints, result: buildingStats && `${buildingStats.building_count.toLocaleString()} buildings, ${buildingStats.total_footprint_ha} ha` },
+    { id: 'spectral', label: 'Built-up, water and burn indices', busy: loadingSpectral, run: triggerAnalyzeSpectral, result: spectralData && `${spectralData.ndbi.built_percentage}% built-up signal, ${spectralData.mndwi.water_percentage}% water` },
+    { id: 'climate', label: 'Climate over the period', busy: loadingClimate, run: fetchClimateContext, result: climateData && `${climateData.mean_temperature_c} °C average, ${climateData.total_precipitation_mm} mm of rain` },
+    { id: 'change', label: 'Vegetation loss since 2020', busy: loadingChangeDetection, run: () => { setShowChangePanel(true); if (!changeDetectionData) void handleAnalyzeChange(); }, result: changeDetectionData && `${changeDetectionData.total_disturbed_ha} ha disturbed` },
+  ];
+
+  const hasArea = coords.length > 0;
+  const busy = !!stages;
+  const canSwipe = layerStack.filter((l) => l.hasUrl).length >= 2;
+  const period = `${startDate} to ${endDate}`;
+  const stale = !!statistics && !!resultSettings && resultSettings !== settingsKey;
+  const alertCount = (monitorStore.monitors ?? []).filter(hasUnseenAlert).length;
+  const largest = statistics && Object.entries(statistics).sort((a, b) => b[1].area_ha - a[1].area_ha)[0];
+  const pendingCorrections = corrections.length > 0 && resultMeta?.corrections_used !== corrections.length;
+
+  const compareAreas = [
+    ...(hasArea ? [{ id: 'current', name: `${areaName} (on the map)`, coords }] : []),
+    ...savedWorkspaces.filter((w) => w.aoi_geojson?.coordinates?.length > 2).map((w) => ({ id: w.id, name: w.name, coords: w.aoi_geojson.coordinates })),
+  ];
+
+  const openCompare = () => {
+    if (!hasArea) { setErrorMessage('Draw an area on the map first.'); return; }
+    setCompareOpen(true);
+  };
+
+  const commands: Command[] = [
+    ...(hasArea ? [{ id: 'analyse', group: 'Actions' as const, label: 'Analyse this area', hint: period, keywords: 'run classify imagery', run: () => void analyse() }] : []),
+    { id: 'compare', group: 'Actions', label: 'Compare dates or areas', keywords: 'change side by side', run: openCompare },
+    { id: 'monitor', group: 'Actions', label: 'Watch for change', keywords: 'monitor alert schedule', run: () => setMonitorOpen(true) },
+    ...(hasArea ? [
+      { id: 'save', group: 'Actions' as const, label: 'Save this analysis', run: () => setSaveModalOpen(true) },
+      { id: 'study', group: 'Actions' as const, label: 'Study area map', keywords: 'print cartography', run: () => setIsStudyAreaModalOpen(true) },
+      { id: 'centre', group: 'Actions' as const, label: 'Centre the map on my area', hint: '0', run: () => { window.dispatchEvent(new CustomEvent('map-fit-area')); } },
+      { id: 'clear', group: 'Actions' as const, label: 'Clear the area', run: clearArea },
+    ] : []),
+    ...(statistics ? [
+      { id: 'report', group: 'Actions' as const, label: 'Full report', keywords: 'charts statistics metadata', run: () => setReportOpen(true) },
+      { id: 'pdf', group: 'Actions' as const, label: 'PDF briefing', keywords: 'download export', run: triggerPdfBriefing },
+      ...DOWNLOAD_FORMATS.map((f) => ({ id: `dl-${f.id}`, group: 'Actions' as const, label: `Download ${f.label}`, keywords: 'export save', run: () => void triggerDownload(f.id) })),
+    ] : []),
+    { id: 'example', group: 'Actions', label: 'Open the Lokoja example', keywords: 'demo nigeria', run: startExample },
+    { id: 'tour', group: 'Actions', label: 'Show me around', keywords: 'tour help guide', run: startTour },
+    { id: 'field-data', group: 'Actions', label: 'Use my own field samples', keywords: 'training ground truth', run: () => setShowCustomTrainingModal(true) },
+    { id: 'saved', group: 'Actions', label: 'All saved analyses', run: () => setIsWorkspaceLibraryOpen(true) },
+    ...(hasArea ? extras.map((x) => ({ id: `extra-${x.id}`, group: 'Tools' as const, label: x.label, keywords: 'analysis', run: x.run })) : []),
+    ...(Object.keys(MAP_TOOLS) as MapTool[])
+      .filter((t) => (!MAP_TOOLS[t].needsArea || hasArea) && (t !== 'swipe' || canSwipe) && (t !== 'correct' || !!tileUrls.classified))
+      .map((t) => ({ id: `tool-${t}`, group: 'Tools' as const, label: MAP_TOOLS[t].label, hint: MAP_TOOLS[t].key, keywords: MAP_TOOLS[t].desc, run: () => { if (activeTool !== t) pickTool(t); } })),
+    ...layerStack.map((l) => ({
+      id: `layer-${l.key}`, group: 'Layers' as const, label: l.label, hint: l.hasUrl ? (activeLayer === l.key ? 'On the map' : l.sub) : 'Not loaded', keywords: l.sub,
+      run: () => { if (l.hasUrl) { setConfidenceVisible(false); setActiveLayer(l.key); } else if (hasArea) layerLoader(l.key).run(); else setErrorMessage('Draw an area on the map first.'); },
+    })),
+    ...(tileUrls.confidence ? [{ id: 'layer-confidence', group: 'Layers' as const, label: 'Classifier confidence', run: () => setConfidenceVisible(true) }] : []),
+    ...SAVED_AREAS.map((a: SavedArea) => ({ id: a.id, group: 'Saved analyses' as const, label: a.name, hint: 'Sample area', keywords: a.type, run: () => handleAOIDrawn(a.coords) })),
+    ...savedWorkspaces.map((w) => ({
+      id: w.id, group: 'Saved analyses' as const, label: w.name, hint: w.updated_at ? new Date(w.updated_at).toLocaleDateString() : undefined, run: () => handleRestoreWorkspace(w),
+    })),
+  ];
+
+  const mobilePanel: MobilePanel = !leftRailCollapsed ? 'setup' : !rightRailCollapsed ? rightTab : 'map';
+  const showInvite = !hasArea && !dismissedInvite && !selectedLocation && !locationQuery.trim() && !tourOn;
 
   return (
-    <div className="geo-app">
-      {/* ---------- Modular Top Navigation & Telemetry Bar ---------- */}
+    <div className={`geo-app ${panelsReady ? 'is-ready' : ''}`}>
       <WorkstationHeader
         user={user}
         isAuthenticated={isAuthenticated}
         userDropdownOpen={userDropdownOpen}
         setUserDropdownOpen={setUserDropdownOpen}
-        onNavigateTab={(tab) => {
-          if (tab === 'projects') {
-            setLeftRailCollapsed(false);
-            setPhase1Open(true);
-          } else if (tab === 'imagery') {
-            setLeftRailCollapsed(false);
-            setPhase2Open(true);
-          } else if (tab === 'classification') {
-            setLeftRailCollapsed(false);
-            setPhase3Open(true);
-          } else if (tab === 'analytics') {
-            setAnalyticsExpanded(true);
-          }
-        }}
+        hasArea={hasArea}
+        offline={geeConnected === false}
+        savedCount={savedWorkspaces.length}
+        alertCount={alertCount}
+        onSearch={() => setPaletteOpen(true)}
+        onOpenSaved={() => setIsWorkspaceLibraryOpen(true)}
+        onOpenMonitor={() => setMonitorOpen(true)}
+        onSave={() => setSaveModalOpen(true)}
+        onShare={() => setShowProjectShareModal(true)}
         onLogout={() => {
           logout();
           router.push('/');
         }}
       />
 
-      <TelemetryBar
-        geeConnected={geeConnected}
-        loadingMapId={loadingMapId}
-        loadingClassify={loadingClassify}
-        coords={coords}
-        startDate={startDate}
-        endDate={endDate}
-        cloudCover={cloudCover}
-        readyLayersCount={readyLayersCount}
-        totalLayersCount={layerStack.length}
-        processingTime={processingTime}
-        savedWorkspacesCount={savedWorkspaces.length}
-        isFullscreen={isFullscreen}
-        rightRailCollapsed={rightRailCollapsed}
-        analyticsExpanded={analyticsExpanded}
-        customTrainingCount={customTrainingCount}
-        onOpenStudyMap={() => setIsStudyAreaModalOpen(true)}
-        onOpenSaveModal={() => setSaveModalOpen(true)}
-        onOpenSavedLibrary={() => setIsWorkspaceLibraryOpen(true)}
-        onOpenCustomTraining={() => setShowCustomTrainingModal(true)}
-        onOpenCloudShare={() => setShowProjectShareModal(true)}
-        onOpenClimate={fetchClimateContext}
-        onToggleFullscreen={toggleMapFullscreen}
-        onToggleAnalyticsDrawer={() => setAnalyticsExpanded(!analyticsExpanded)}
-        onToggleLayersRail={() => setRightRailCollapsed(!rightRailCollapsed)}
-      />
-
-      {/* ---------- Main grid ---------- */}
-      <div className={`main-grid ${leftRailCollapsed ? 'left-collapsed' : ''} ${rightRailCollapsed ? 'right-collapsed' : ''}`}>
-        
-        {/* ---------- Left rail (Workflow & Pipeline) matching Mockup ---------- */}
-        <aside className={`rail rail-left ${leftRailCollapsed ? 'collapsed' : ''} bg-[#FAF9F5] border-r border-[#D8D5CA] overflow-y-auto`} aria-label="Workflow controls">
-          {/* Left Rail Header */}
-          <div className="rail-header bg-[#FAF9F5] border-b border-[#D8D5CA]">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#1A1D23]">
-              <Target className="w-4 h-4 text-[#D9622B]" />
-              <span>Workflow &amp; Pipeline</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLeftRailCollapsed(true)}
-              className="p-1 rounded text-[#69706A] hover:text-[#1A1D23] hover:bg-[#F4F1E8] transition cursor-pointer"
-              title="Collapse workflow panel"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
+      <div className="main-grid">
+        {/* ---------- Set up: where, when, how ---------- */}
+        <aside className={`rail rail-left ${leftRailCollapsed ? 'collapsed' : ''}`} aria-label="Set up the analysis" inert={leftRailCollapsed} data-tour="setup">
+          <div className="rail-header">
+            <h2>Set up</h2>
+            <button type="button" className="gc-icon-btn" onClick={() => setLeftRailCollapsed(true)} aria-label="Fold this panel" title="Fold this panel"><PanelLeftClose /></button>
           </div>
 
-          <WorkflowSteps
-            step={workflowStep}
-            hasResults={!!statistics}
-            onGo={(n) => {
-              if (n === 1) setPhase2Open(false);
-              if (n === 2) setPhase2Open(true);
-              if (n === 3) setPhase3Open(true);
-              if (n === 4) setAnalyticsExpanded(true);
-            }}
-          />
-
-          <div className="p-3.5 space-y-4">
-
-            {/* Notification messages */}
-            {(errorMessage || successMessage) && (
-              <div className="space-y-2">
-                {errorMessage && <Notification type="error" message={errorMessage} onDismiss={() => setErrorMessage(null)} />}
-                {successMessage && <Notification type="success" message={successMessage} onDismiss={() => setSuccessMessage(null)} />}
-              </div>
-            )}
-
-            {/* Section 1: Area of Interest */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Target className="w-4 h-4 text-[#1A1D23]" />
-                  <span className="text-[13px] font-bold text-[#1A1D23] tracking-tight">Area of Interest</span>
-                </div>
-              </div>
-
-              {/* Location search */}
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-[#8A908A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="rail-scroll">
+            <section className="panel-section">
+              <h3 className="panel-subtitle">Area</h3>
+              <div className="relative mt-2">
                 <input
-                  type="text"
+                  type="search"
+                  className="gc-field w-full"
                   value={locationQuery}
-                  onChange={(e) => {
-                    setLocationQuery(e.target.value);
-                    if (e.target.value.trim()) setDismissedInvite(true);
-                  }}
+                  onChange={(e) => setLocationQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      handleSearchSubmit();
+                      void handleSearchSubmit();
                     }
                   }}
-                  placeholder="Search place, region, coordinates..."
-                  className="w-full pl-8.5 pr-8 py-1.5 bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg text-xs text-[#1A1D23] placeholder:text-[#8A908A] focus:outline-none focus:border-[#D9622B] shadow-2xs transition"
-                  aria-label="Search geographic location"
+                  placeholder="Search a place or coordinates"
+                  aria-label="Search a place or coordinates"
                 />
-                {locationLoading && (
-                  <Loader2 className="w-3.5 h-3.5 text-[#D9622B] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                )}
-
-                {/* Autocomplete dropdown suggestions */}
+                {locationLoading && <Loader2 className="absolute right-2.5 top-2.5 w-4 h-4 animate-spin text-[#5E6963]" aria-label="Searching" />}
                 {locationSuggestions.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg shadow-md overflow-hidden text-xs">
+                  <ul className="suggestions">
                     {locationSuggestions.map((sug) => (
-                      <button
-                        key={sug.id}
-                        type="button"
-                        onClick={() => selectLocation(sug)}
-                        className="w-full text-left px-3 py-2 hover:bg-[#F4F1E8] text-[#1A1D23] border-b border-[#D8D5CA]/60 last:border-0 flex items-center justify-between transition cursor-pointer"
-                      >
-                        <span className="truncate pr-2 font-medium">{sug.label}</span>
-                        <span className="text-[10px] mono text-[#69706A] shrink-0">
-                          {sug.type || 'region'}
-                        </span>
-                      </button>
+                      <li key={sug.id}><button type="button" onClick={() => selectLocation(sug)}>{sug.label}</button></li>
                     ))}
-                  </div>
+                  </ul>
                 )}
               </div>
 
-              {/* Active AOI Summary Card - Only displayed when AOI is set */}
-              {(coords.length > 0 || selectedLocation) && (
-                <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3 flex items-start justify-between shadow-2xs">
-                  <div className="flex items-start gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-[#D9622B] flex items-center justify-center text-white flex-shrink-0 shadow-none mt-0.5">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                        <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                        <polyline points="2 17 12 22 22 17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        <polyline points="2 12 12 17 22 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-[#1A1D23]">
-                        {selectedLocation?.label ? selectedLocation.label.split(',')[0] : `${calculateAOIArea(coords).toFixed(1)} ha Active AOI`}
-                      </div>
-                      <div className="text-[10.5px] font-mono text-[#69706A] mt-0.5">
-                        {coords.length > 0 
-                          ? `${coords[0][0].toFixed(4)}° N, ${coords[0][1].toFixed(4)}° E` 
-                          : `${selectedLocation?.lat.toFixed(4)}° N, ${selectedLocation?.lng.toFixed(4)}° E`}
-                      </div>
-                      {selectedLocation?.label && (
-                        <div className="text-[10.5px] text-[#8A908A] mt-0.5">
-                          {selectedLocation.label.split(',').slice(1).join(',').trim()}
-                        </div>
-                      )}
-                    </div>
+              {hasArea ? (
+                <div className="area-card">
+                  <div className="min-w-0 flex-1">
+                    <b>{areaName}</b>
+                    <span className={overLimit ? 'is-over' : undefined}>
+                      {Math.round(aoiAreaHa ?? 0).toLocaleString()} ha{overLimit && `, over the ${MAX_AOI_HA.toLocaleString()} ha limit`}
+                    </span>
                   </div>
+                  <button type="button" className="gc-icon-btn" onClick={clearArea} aria-label="Clear this area" title="Clear this area"><Trash2 /></button>
+                </div>
+              ) : (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" className="gc-btn" onClick={() => pickTool('rect')} aria-pressed={activeTool === 'rect'}>Rectangle</button>
+                  <button type="button" className="gc-btn" onClick={() => pickTool('poly')} aria-pressed={activeTool === 'poly'}>Free shape</button>
+                  {selectedLocation && (
+                    <button type="button" className="gc-btn col-span-2" onClick={() => handleCreateAOIAtPoint(selectedLocation.lat, selectedLocation.lng)}>Use 5 × 5 km around {selectedLocation.shortLabel}</button>
+                  )}
+                </div>
+              )}
+              <label className="file-link">
+                <span>{isImportingVector ? 'Reading the file…' : 'Import a boundary file'}</span>
+                <small>GeoJSON, KML, KMZ, GPX or zipped shapefile</small>
+                <input type="file" accept=".geojson,.json,.kml,.kmz,.zip,.gpx" onChange={handleVectorUpload} disabled={isImportingVector} className="sr-only" />
+              </label>
+            </section>
 
-                  <div className="flex items-center gap-1">
-                    {coords.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={clearAOI}
-                        className="text-[#8A908A] hover:text-[#A84E42] p-1 transition cursor-pointer"
-                        title="Clear AOI"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={saveCurrentArea}
-                      className="text-[#8A908A] hover:text-[#1A1D23] p-1 transition cursor-pointer"
-                      title="AOI Actions"
-                    >
-                      <MoreVertical className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+            <section className="panel-section">
+              <h3 className="panel-subtitle">Period</h3>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="field"><span>From</span><input type="date" className="gc-field w-full" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
+                <label className="field"><span>To</span><input type="date" className="gc-field w-full" value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>
+              </div>
+              {dateProblem && <p className="form-error" role="alert">{dateProblem}</p>}
+
+              <button type="button" className="rail-disclosure" aria-expanded={showImageOptions} onClick={() => setShowImageOptions(!showImageOptions)}>
+                <span>Imagery<small>{sensorLabel}, up to {cloudCover}% cloud</small></span>
+                <ChevronDown />
+              </button>
+              {showImageOptions && (
+                <div className="disclosure-body">
+                  <label className="field"><span>Satellite</span>
+                    <select className="gc-field w-full" value={selectedSensor} onChange={(e) => setSelectedSensor(e.target.value as typeof selectedSensor)}>
+                      <option value="sentinel_2">Sentinel-2, 10 m</option>
+                      <option value="landsat">Landsat 8/9, 30 m</option>
+                    </select>
+                  </label>
+                  <label className="field"><span>Most cloud allowed per scene<output>{cloudCover}%</output></span>
+                    <input type="range" min="0" max="100" value={cloudCover} onChange={(e) => setCloudCover(Number(e.target.value))} className="w-full" />
+                  </label>
+                  <label className="field"><span>Cloud removal</span>
+                    <select className="gc-field w-full" value={cloudMaskType} onChange={(e) => setCloudMaskType(e.target.value as typeof cloudMaskType)}>
+                      <option value="both">Strict, both cloud masks</option>
+                      <option value="scl">Scene classification only</option>
+                      <option value="qa60">QA60 band only</option>
+                      <option value="none">None</option>
+                    </select>
+                  </label>
+                  <button type="button" role="switch" aria-checked={maskShadows} onClick={() => setMaskShadows(!maskShadows)} className="gc-switch"><span>Remove cloud shadows</span><i aria-hidden="true" /></button>
+                  <button type="button" className="gc-btn gc-btn-sm w-full" onClick={() => setIsSTACModalOpen(true)}>Browse individual scenes</button>
                 </div>
               )}
 
-              {/* Vector File Ingestion (GeoJSON, KML, KMZ, Shapefile .zip, GPX) */}
-              <label className={`flex flex-col items-center justify-center w-full py-2 px-3 border border-dashed border-[#D8D5CA] hover:border-[#D9622B] rounded-lg bg-[#FAF9F5] hover:bg-[#F4F1E8] text-[#454B46] hover:text-[#1A1D23] transition cursor-pointer ${isImportingVector ? 'opacity-60 pointer-events-none' : ''}`}>
-                <div className="flex items-center gap-2">
-                  {isImportingVector ? (
-                    <Loader2 className="w-3.5 h-3.5 text-[#D9622B] animate-spin" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5 text-[#D9622B]" />
-                  )}
-                  <span className="text-[11.5px] font-medium">
-                    {isImportingVector ? 'Parsing Vector File...' : 'Import AOI Vector Boundary'}
-                  </span>
-                </div>
-                <span className="text-[9.5px] text-[#8A908A] font-mono mt-0.5">
-                  GeoJSON • KML / KMZ • Shapefile (.zip) • GPX
-                </span>
-                <input
-                  type="file"
-                  accept=".geojson,.json,.kml,.kmz,.zip,.gpx"
-                  onChange={handleVectorUpload}
-                  disabled={isImportingVector}
-                  className="sr-only"
-                />
-              </label>
-
-              {/* Saved Analyses & Projects Quick Launcher */}
-              <button
-                type="button"
-                onClick={() => setIsWorkspaceLibraryOpen(true)}
-                className="w-full py-1.5 px-3 border border-[#D8D5CA] hover:border-[#D9622B] rounded-lg bg-[#FAF9F5] hover:bg-[#F4F1E8] text-[#454B46] hover:text-[#1A1D23] transition flex items-center justify-between text-xs font-medium cursor-pointer"
-                title="Open Saved Workspace Library"
-              >
-                <div className="flex items-center gap-2">
-                  <Folder className="w-3.5 h-3.5 text-[#D9622B]" />
-                  <span>Saved Projects & Analyses</span>
-                </div>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#EAE8E1] text-[#454B46] rounded-full">
-                  {savedWorkspaces.length}
-                </span>
+              <button type="button" className="rail-disclosure" aria-expanded={showMethod} onClick={() => setShowMethod(!showMethod)}>
+                <span>Method<small>{MODEL_LABELS[modelType]}{useSarFusion ? ', with radar' : ''}{customTrainingCount ? ', your samples' : ''}</small></span>
+                <ChevronDown />
               </button>
-            </div>
-
-            {/* Section 2: Satellite Imagery */}
-            <div className="space-y-2.5 pt-3 border-t border-[#EFECE3]">
-              <div 
-                className="flex items-center justify-between cursor-pointer select-none"
-                onClick={() => setPhase2Open(!phase2Open)}
-              >
-                <div className="flex items-center gap-2">
-                  <Satellite className="w-4 h-4 text-[#1A1D23]" />
-                  <span className="text-[13px] font-bold text-[#1A1D23] tracking-tight">Satellite Imagery</span>
-                  {tileUrls.trueColor && <span className="text-[10px] px-1.5 py-0.5 bg-[#F3DFD3] text-[#AD5630] font-medium rounded">Ready</span>}
-                </div>
-                <span className="text-[#69706A]">
-                  {phase2Open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </span>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {phase2Open && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeInOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-2.5 pt-1">
-                      {/* Sensor Constellation */}
-                      <div>
-                        <label className="block text-[11px] font-medium text-[#69706A] mb-1">Sensor constellation</label>
-                        <select
-                          value={selectedSensor}
-                          onChange={(e) => setSelectedSensor(e.target.value as any)}
-                          className="w-full px-3 py-1.5 bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg text-xs text-[#1A1D23] font-medium focus:outline-none focus:border-[#D9622B] shadow-2xs cursor-pointer"
-                        >
-                          <option value="sentinel_2">Sentinel-2 (10m, Optical)</option>
-                          <option value="landsat">Landsat 8/9 (30m, Optical)</option>
-                        </select>
-                      </div>
-
-                      {/* STAC Catalog Button Card */}
-                      <div
-                        onClick={() => setIsSTACModalOpen(true)}
-                        className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg p-2.5 flex items-center justify-between cursor-pointer hover:bg-[#F4F1E8] transition shadow-2xs"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Box className="w-4 h-4 text-[#69706A] flex-shrink-0" />
-                          <div>
-                            <div className="text-xs font-bold text-[#1A1D23]">Browse STAC Catalog</div>
-                            <div className="text-[10px] text-[#69706A]">Sentinel-2 · Copernicus</div>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-3.5 h-3.5 text-[#8A908A]" />
-                      </div>
-
-                      {/* Date Range Inputs matching mockup */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10.5px] font-medium text-[#69706A] mb-1">Start date</label>
-                          <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg px-2 py-1.5 text-xs text-[#1A1D23] shadow-2xs focus-within:border-[#D9622B] transition-colors">
-                            <input
-                              type="date"
-                              value={startDate}
-                              onChange={(e) => updateTargetStartDate(e.target.value)}
-                              className="bg-transparent text-xs w-full focus:outline-none font-mono text-[#1A1D23] cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="block text-[10.5px] font-medium text-[#69706A] mb-1">End date</label>
-                          <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg px-2 py-1.5 text-xs text-[#1A1D23] shadow-2xs focus-within:border-[#D9622B] transition-colors">
-                            <input
-                              type="date"
-                              value={endDate}
-                              onChange={(e) => setEndDate(e.target.value)}
-                              className="bg-transparent text-xs w-full focus:outline-none font-mono text-[#1A1D23] cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Cloud Cover Slider */}
-                      <div>
-                        <div className="flex justify-between text-[11px] font-medium text-[#69706A] mb-1">
-                          <span>Cloud cover (max)</span>
-                          <span className="font-mono text-[#1A1D23] font-semibold">{cloudCover}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          value={cloudCover}
-                          onChange={(e) => setCloudCover(parseInt(e.target.value))}
-                          className="w-full accent-[#D9622B] h-1.5 bg-[#D8D5CA] rounded-lg appearance-none cursor-pointer"
-                        />
-                      </div>
-
-                      {/* Temporal comparison toggle */}
-                      <div className="flex items-center justify-between text-xs text-[#454B46] py-0.5">
-                        <span className="text-[11px] font-medium text-[#69706A]">Temporal comparison</span>
-                        <div
-                          onClick={() => setCompareMode(!compareMode)}
-                          className={`w-8 h-4.5 rounded-full p-0.5 cursor-pointer transition ${compareMode ? 'bg-[#D9622B]' : 'bg-[#D8D5CA]'}`}
-                        >
-                          <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-xs transform transition ${compareMode ? 'translate-x-3.5' : 'translate-x-0'}`} />
-                        </div>
-                      </div>
-
-                      {compareMode && (
-                        <div className="pt-2 border-t border-[#EFECE3] space-y-2">
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[10px] text-[#69706A] mb-1">Baseline start</label>
-                              <input
-                                type="date"
-                                value={compareStartDate}
-                                onChange={(e) => updateBaselineStartDate(e.target.value)}
-                                className="w-full bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg px-2 py-1 text-xs font-mono"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] text-[#69706A] mb-1">Baseline end</label>
-                              <input
-                                type="date"
-                                value={compareEndDate}
-                                onChange={(e) => setCompareEndDate(e.target.value)}
-                                className="w-full bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg px-2 py-1 text-xs font-mono"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Atmospheric & Cloud Screening Controls Accordion */}
-                      <div className="pt-1 border-t border-[#EFECE3]">
-                        <div 
-                          className="flex items-center justify-between text-xs text-[#69706A] py-1 cursor-pointer select-none"
-                          onClick={() => setShowAtmosphericConfig(!showAtmosphericConfig)}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="checkbox"
-                              checked={showAtmosphericConfig}
-                              onChange={() => {}}
-                              className="accent-[#D9622B] rounded cursor-pointer pointer-events-none"
-                            />
-                            <span className="text-[11px] font-medium">Atmospheric & Cloud Controls</span>
-                          </div>
-                          <ChevronDown className={`w-3.5 h-3.5 text-[#69706A] transition-transform ${showAtmosphericConfig ? 'rotate-180' : ''}`} />
-                        </div>
-
-                        {showAtmosphericConfig && (
-                          <div className="mt-2 p-2.5 bg-[#F4F1E8] border border-[#D8D5CA] rounded-lg space-y-2 text-xs">
-                            <div>
-                              <label className="block text-[10px] text-[#69706A] mb-1 font-medium">Cloud Mask Algorithm</label>
-                              <select
-                                value={cloudMaskType}
-                                onChange={(e) => setCloudMaskType(e.target.value as any)}
-                                className="w-full px-2 py-1 bg-[#FAF9F5] border border-[#D8D5CA] rounded text-xs"
-                              >
-                                <option value="both">Dual SCL + QA60 (Strict Filtering)</option>
-                                <option value="scl">Scene Classification (SCL Only)</option>
-                                <option value="qa60">QA60 Cloud Bitmask Only</option>
-                                <option value="none">Raw Radiance (Unmasked)</option>
-                              </select>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10.5px] text-[#69706A]">Filter Cloud Shadows</span>
-                              <input
-                                type="checkbox"
-                                checked={maskShadows}
-                                onChange={(e) => setMaskShadows(e.target.checked)}
-                                className="accent-[#D9622B] cursor-pointer"
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Fetch Satellite Imagery CTA Button */}
-                      <button
-                        type="button"
-                        onClick={fetchSatelliteImagery}
-                        disabled={loadingMapId}
-                        className="w-full mt-2 py-2 bg-[#FAF9F5] border border-[#D8D5CA] hover:bg-[#F4F1E8] text-[#1A1D23] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-2xs"
-                      >
-                        {loadingMapId ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D9622B]" />
-                            <span>Fetching satellite imagery...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Layers className="w-4 h-4 text-[#D9622B]" />
-                            <span>Fetch satellite imagery</span>
-                          </>
-                        )}
+              {showMethod && (
+                <div className="disclosure-body">
+                  <label className="field"><span>Classifier</span>
+                    <select className="gc-field w-full" value={modelType} onChange={(e) => setModelType(e.target.value as typeof modelType)}>
+                      {Object.entries(MODEL_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
+                  {modelType !== 'dynamic_world' && (
+                    <>
+                      <label className="field"><span>Decision trees<output>{numTrees}</output></span>
+                        <input type="range" min="10" max="250" step="10" value={numTrees} onChange={(e) => setNumTrees(Number(e.target.value))} className="w-full" />
+                      </label>
+                      <label className="field"><span>Sample points per class<output>{samplePoints}</output></span>
+                        <input type="range" min="50" max="500" step="25" value={samplePoints} onChange={(e) => setSamplePoints(Number(e.target.value))} className="w-full" />
+                      </label>
+                      <button type="button" role="switch" aria-checked={useSarFusion} onClick={() => setUseSarFusion(!useSarFusion)} className="gc-switch"><span>Add Sentinel-1 radar<small>Helps where it is often cloudy. Slower.</small></span><i aria-hidden="true" /></button>
+                      <button type="button" className="gc-btn gc-btn-sm w-full" onClick={() => setShowCustomTrainingModal(true)}>
+                        {customTrainingCount ? `Your field samples (${customTrainingCount})` : 'Use my own field samples'}
                       </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Section 3: Classification 03 */}
-            <div className="space-y-2.5 pt-3 border-t border-[#EFECE3]">
-              <div 
-                className="flex items-center justify-between cursor-pointer select-none"
-                onClick={() => setPhase3Open(!phase3Open)}
-              >
-                <div className="flex items-center gap-2">
-                  <Network className="w-4 h-4 text-[#1A1D23]" />
-                  <span className="text-[13px] font-bold text-[#1A1D23] tracking-tight">Classification</span>
+                    </>
+                  )}
                 </div>
-                <span className="text-[#69706A]">
-                  {phase3Open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </span>
-              </div>
+              )}
+            </section>
+          </div>
 
-              <AnimatePresence initial={false}>
-                {phase3Open && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeInOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-2.5 pt-1">
-                      <div>
-                        <label className="block text-[11px] font-medium text-[#69706A] mb-1">Model</label>
-                        <select
-                          value={modelType}
-                          onChange={(e) => setModelType(e.target.value as any)}
-                          className="w-full px-3 py-1.5 bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg text-xs text-[#1A1D23] font-medium focus:outline-none focus:border-[#D9622B] shadow-2xs cursor-pointer"
-                        >
-                          <option value="deep_learning">Deep Learning Spatial U-Net (GeoAI)</option>
-                          <option value="random_forest">Smile Random Forest (On-the-Fly)</option>
-                          <option value="dynamic_world">Dynamic World (10m Near-RT Labels)</option>
-                        </select>
-                      </div>
-
-                      {/* Hyperparameters Toggle */}
-                      <div>
-                        <div 
-                          className="flex items-center justify-between text-xs text-[#69706A] py-1 cursor-pointer select-none border-t border-[#EFECE3]"
-                          onClick={() => setShowConfig(!showConfig)}
-                        >
-                          <span className="text-[11px] font-medium">Hyperparameters</span>
-                          <ChevronDown className={`w-3.5 h-3.5 text-[#69706A] transition-transform ${showConfig ? 'rotate-180' : ''}`} />
-                        </div>
-
-                        {showConfig && (
-                          <div className="p-2.5 bg-[#F4F1E8] border border-[#D8D5CA] rounded-lg space-y-2 text-xs">
-                            <div>
-                              <div className="flex justify-between text-[11px] text-[#69706A] mb-1">
-                                <span>Decision trees</span>
-                                <span className="font-mono text-[#1A1D23] font-semibold">{numTrees}</span>
-                              </div>
-                              <input
-                                type="range"
-                                min="10"
-                                max="250"
-                                step="10"
-                                value={numTrees}
-                                onChange={(e) => setNumTrees(parseInt(e.target.value))}
-                                className="w-full accent-[#D9622B] h-1.5 bg-[#D8D5CA] rounded-lg appearance-none cursor-pointer"
-                              />
-                            </div>
-                            <div>
-                              <div className="flex justify-between text-[11px] text-[#69706A] mb-1">
-                                <span>Samples per class</span>
-                                <span className="font-mono text-[#1A1D23] font-semibold">{samplePoints} px</span>
-                              </div>
-                              <input
-                                type="range"
-                                min="50"
-                                max="500"
-                                step="25"
-                                value={samplePoints}
-                                onChange={(e) => setSamplePoints(parseInt(e.target.value))}
-                                className="w-full accent-[#D9622B] h-1.5 bg-[#D8D5CA] rounded-lg appearance-none cursor-pointer"
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Sentinel-1 SAR Fusion Card matching mockup */}
-                      <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-lg p-2.5 flex items-start gap-2.5 shadow-2xs">
-                        <Layers className="w-4 h-4 text-[#69706A] mt-0.5 flex-shrink-0" />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#1A1D23]">Sentinel-1 & SAR Fusion</span>
-                            <input
-                              type="checkbox"
-                              checked={useSarFusion}
-                              onChange={(e) => setUseSarFusion(e.target.checked)}
-                              className="accent-[#D9622B] rounded cursor-pointer"
-                            />
-                          </div>
-                          <div className="text-[10px] text-[#69706A] mt-0.5">Fuse S1 + S2. 10m resolution. Custom bands.</div>
-                        </div>
-                      </div>
-
-                      {/* Classification CTA button */}
-                      <button
-                        type="button"
-                        onClick={runClassification}
-                        disabled={loadingClassify}
-                        className="w-full mt-2 py-2 bg-[#FAF9F5] border border-[#D8D5CA] hover:bg-[#F4F1E8] text-[#1A1D23] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-2xs"
-                      >
-                        {loadingClassify ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D9622B]" />
-                            <span>Classifying satellite imagery...</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Analyze & Classify Land Cover</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
+          <div className="rail-action">
+            <button type="button" className="gc-btn gc-btn-primary w-full" disabled={!hasArea || busy || overLimit || !!dateProblem} onClick={() => void analyse()}>
+              {busy ? 'Analysing…' : !hasArea ? 'Draw an area to begin' : statistics && !stale ? 'Analyse again' : 'Analyse this area'}
+            </button>
           </div>
         </aside>
 
-        {/* ---------- Map area ---------- */}
+        {/* ---------- Map ---------- */}
         <main className="map-area">
-          {/* Contextual result strip — only shown when there is something the top bar doesn't already say */}
-          {(aiQualityMetrics || buildingStats || ((tileUrls.trueColor || tileUrls.landsatTrueColor) && !tileUrls.classified && !loadingClassify)) && (
-          <div className="status-strip">
-            {aiQualityMetrics && (
-              <div className="status-item">
-                <div className="k">Quality Score</div>
-                <div className="v flex items-center gap-1 text-emerald-400 font-medium">
-                  <span>{aiQualityMetrics.overall_quality_score}%</span>
-                  <span className="text-[10px] text-slate-400">({aiQualityMetrics.rating})</span>
-                </div>
-              </div>
-            )}
-            {buildingStats && (
-              <div className="status-item">
-                <div className="k">Footprints</div>
-                <div className="v font-medium text-slate-200">{buildingStats.building_count} bldg</div>
-              </div>
-            )}
-            {processingTime && (
-              <div className="status-item">
-                <div className="k">Processing</div>
-                <div className="v font-medium text-slate-300">{processingTime}s</div>
-              </div>
-            )}
-
-            {(tileUrls.trueColor || tileUrls.landsatTrueColor) && !tileUrls.classified && !loadingClassify && (
-              <div className="status-item !border-r-0 ml-auto">
-                <button
-                  type="button"
-                  onClick={runClassification}
-                  className="px-3 py-1 bg-[#C96B3C] hover:bg-[#AD5630] text-white rounded text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                  title="Run land cover classification and analysis on fetched imagery"
-                >
-                  <span>Analyze & Classify AOI</span>
-                </button>
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* Map canvas */}
           <div className="map-canvas">
-            
-            {/* Top-Left Floating Controls: Workflow and Tools restore pills */}
-            <div 
-              className="absolute top-3 z-[1001] flex items-center gap-2 pointer-events-auto transition-all"
-              style={{ left: !toolstripCollapsed ? '48px' : '12px' }}
-            >
-              {leftRailCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => setLeftRailCollapsed(false)}
-                  className="max-md:hidden px-2.5 py-1.5 bg-[#FAF9F5]/95 hover:bg-[#F4F1E8] border border-[#D8D5CA] text-[#1A1D23] rounded-md shadow-sm backdrop-blur-md transition flex items-center gap-1.5 text-xs font-medium cursor-pointer group"
-                  title="Expand Workflow Sidebar"
-                >
-                  <PanelLeftOpen className="w-3.5 h-3.5 text-[#C96B3C]" />
-                  <span>Workflow</span>
+            {leftRailCollapsed && (
+              <button type="button" className="edge-tab edge-tab-left" onClick={() => showPanel('setup')}><span>Set up</span></button>
+            )}
+            {rightRailCollapsed && (
+              <button type="button" className="edge-tab edge-tab-right" onClick={() => showPanel(rightTab)}><span>{rightTab === 'layers' ? 'Layers' : 'Results'}</span></button>
+            )}
+
+            <WorkstationToolstrip activeTool={activeTool} hasArea={hasArea} canSwipe={canSwipe} onTool={pickTool} onClear={clearArea} />
+            <MapViewControls hasArea={hasArea} isFullscreen={isFullscreen} onToggleFullscreen={toggleMapFullscreen} />
+
+            {/* Everything that talks to the user over the map shares one column, so these cards stack
+                instead of landing on each other. */}
+            <div className="map-dock" data-low={activeTool === 'correct' || undefined}>
+              {showInvite && (
+                <section className="map-card" aria-label="Getting started">
+                  <button type="button" onClick={() => setDismissedInvite(true)} className="gc-icon-btn absolute top-2 right-2" aria-label="Dismiss"><X /></button>
+                  <h2>Where do you want to look?</h2>
+                  <p>Draw an area, search for a place, or see how it works on a real one.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => pickTool('rect')} className="gc-btn gc-btn-primary">Draw an area</button>
+                    <button type="button" onClick={tourSeen ? startExample : startTour} className="gc-btn">{tourSeen ? 'Open the Lokoja example' : 'Show me around'}</button>
+                  </div>
+                </section>
+              )}
+
+              {errorMessage && <Notification type="error" message={errorMessage} onDismiss={dismissError} />}
+              {successMessage && <Notification type="success" message={successMessage} onDismiss={dismissSuccess} />}
+
+              {/* With the results panel folded (always so on phones) progress and the headline show here */}
+              {rightRailCollapsed && stages && (
+                <div className="map-card map-card-slim" role="status">
+                  <span>{stages.imagery === 'running' ? 'Building a cloud-free image and classifying…' : 'Image ready. Classifying land cover…'}</span>
+                  <div className="stage-bar" data-running><i /></div>
+                </div>
+              )}
+              {rightRailCollapsed && !stages && largest && activeTool === 'pan' && (
+                <button type="button" className="map-card map-card-slim is-button lg:hidden" onClick={() => showPanel('results')}>
+                  <span>Mostly {largest[0].toLowerCase()}, {Math.round(largest[1].percentage)}%</span><b>See results</b>
                 </button>
               )}
-              {toolstripCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => setToolstripCollapsed(false)}
-                  className="px-2.5 py-1.5 bg-[#FAF9F5]/95 hover:bg-[#F4F1E8] border border-[#D8D5CA] text-[#1A1D23] rounded-md shadow-sm backdrop-blur-md transition flex items-center gap-1.5 text-xs font-medium cursor-pointer group"
-                  title="Expand Drawing & Analysis Tools"
-                >
-                  <Wrench className="w-3.5 h-3.5 text-[#C96B3C]" />
-                  <span>Tools</span>
-                  <ChevronRight className="w-3 h-3 text-[#9A97A4]" />
-                </button>
+
+              {activeTool === 'rect' && <p className="map-hint">Click one corner of your area, then the opposite corner.</p>}
+              {activeTool === 'poly' && <p className="map-hint">Click each corner. Click the first one again to finish.</p>}
+              {activeTool === 'edit' && <p className="map-hint">Drag the corners. This clears the current result. <button type="button" onClick={() => pickTool('edit')}>Done</button></p>}
+              {activeTool === 'spectral' && !spectralPixelData && <p className="map-hint">Click a spot to read its spectrum.</p>}
+              {activeTool === 'timeline' && !timelineData && <p className="map-hint">Click a spot to see its history.</p>}
+              {activeTool === 'text' && <p className="map-hint">Click the map and type your label.</p>}
+              {activeTool === 'notes' && (
+                <div className="map-hint">
+                  <label className="flex items-center gap-2"><span className="shrink-0">Note</span><input className="gc-field min-w-0 flex-1" value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} /></label>
+                  <span className="mt-1.5 block">Click the map to pin it.</span>
+                </div>
               )}
-            </div>
 
-            {/* Top-Right Floating Controls: Layers restore pill */}
-            {rightRailCollapsed && (
-              <button
-                type="button"
-                onClick={() => setRightRailCollapsed(false)}
-                className="max-md:hidden absolute top-3.5 right-3.5 z-[1005] px-3 py-1.5 bg-[#FAF9F5]/95 hover:bg-[#F4F1E8] border border-[#D8D5CA] text-[#1A1D23] rounded-lg shadow-md backdrop-blur-md transition-all flex items-center gap-2 text-xs font-semibold cursor-pointer group hover:border-[#BCB8AA]"
-                title="Expand Layers & Tools"
-              >
-                <Layers className="w-4 h-4 text-[#D9622B]" />
-                <span>Layers & Tools</span>
-                <ChevronLeft className="w-3.5 h-3.5 text-[#69706A] group-hover:-translate-x-0.5 transition-transform" />
-              </button>
-            )}
-
-            {/* Right Edge Pull-Tab to restore Layers & Tools */}
-            {rightRailCollapsed && (
-              <button
-                type="button"
-                onClick={() => setRightRailCollapsed(false)}
-                className="max-md:hidden absolute right-0 top-1/2 -translate-y-1/2 z-[1005] bg-[#FAF9F5] hover:bg-[#F4F1E8] border-l border-t border-b border-[#D8D5CA] rounded-l-lg py-3.5 px-1.5 shadow-md flex flex-col items-center gap-2 cursor-pointer transition-all hover:pr-2.5 text-[#1A1D23] group hover:border-[#BCB8AA]"
-                title="Open Layers & Tools"
-              >
-                <ChevronLeft className="w-4 h-4 text-[#D9622B] group-hover:-translate-x-0.5 transition-transform" />
-                <span className="[writing-mode:vertical-rl] rotate-180 text-[11px] font-semibold tracking-wider text-[#69706A] group-hover:text-[#1A1D23] uppercase select-none">
-                  Layers & Tools
-                </span>
-              </button>
-            )}
-
-            {/* Custom Horizontal Toolstrip */}
-            <WorkstationToolstrip
-              toolstripCollapsed={toolstripCollapsed}
-              activeTool={activeTool}
-              measurementMode={measurementMode}
-              transectMode={transectMode}
-              smartSelectMode={smartSelectMode}
-              noteMode={noteMode}
-              spectralInspectorMode={spectralInspectorMode}
-              swipeActive={swipeActive}
-              isFullscreen={isFullscreen}
-              coords={coords}
-              selectedLocation={selectedLocation}
-              triggerTool={triggerTool}
-              setMapZoom={setMapZoom}
-              setMapCenter={setMapCenter}
-              toggleMapFullscreen={toggleMapFullscreen}
-            />
-
-            {/* AOI Guidance Empty State */}
-            {coords.length === 0 && !dismissedInvite && !selectedLocation && !locationQuery.trim() && (
-              <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1000] bg-[#FAF9F5]/95 backdrop-blur-md border border-[#D8D5CA] rounded-xl px-4 py-3 shadow-md max-w-md w-[90vw] text-[#1A1D23]">
-                <button
-                  type="button"
-                  onClick={() => setDismissedInvite(true)}
-                  className="absolute top-2.5 right-2.5 text-[#8A908A] hover:text-[#1A1D23] p-1 transition cursor-pointer"
-                  title="Dismiss guide"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-                <div className="text-xs font-bold text-[#1A1D23] flex items-center gap-1.5 mb-1">
-                  <span className="w-2 h-2 rounded-full bg-[#D9622B]"></span>
-                  Start with an area
-                </div>
-                <div className="text-xs text-[#69706A] leading-relaxed">
-                  Draw a rectangle or polygon with the toolbar, search for a place, or import a boundary file.
-                </div>
-                <button
-                  type="button"
-                  onClick={startExample}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-[#C96B3C] hover:bg-[#AD5630] text-white px-3 py-1.5 text-xs font-medium transition cursor-pointer"
-                >
-                  Try an example: Lokoja, Nigeria
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            <ProgressCard
-              job={loadingClassify ? 'classify' : loadingMapId ? 'imagery' : null}
-              sensorLabel={selectedSensor === 'sentinel_2' ? 'Sentinel-2' : 'Landsat 8/9'}
-            />
-
-            {/* Unified Neatline Telemetry Footer Bar */}
-            <div className="absolute bottom-0 left-0 right-0 z-[1000] bg-[#FAF9F5]/95 backdrop-blur-md border-t border-[#D8D5CA] px-3.5 py-1.5 flex items-center justify-between gap-4 text-xs text-[#69706A] select-none whitespace-nowrap overflow-hidden">
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#8A908A] text-[11px]">Center</span>
-                  <span className="text-[#1A1D23] font-mono text-[11.5px]">{formatLatLng(mapCenter[0], mapCenter[1])}</span>
-                </div>
-                <span className="text-[#D8D5CA]">|</span>
-                <div className="hidden sm:flex items-center gap-1">
-                  <span className="text-[#8A908A]">GSD:</span>
-                  <span className="text-[#1A1D23] font-mono">{selectedSensor === 'sentinel_2' ? '10 m' : '30 m'}</span>
-                </div>
-                <span className="text-[#D8D5CA] hidden md:inline">|</span>
-                <div className="hidden md:flex items-center gap-1">
-                  <span className="text-[#8A908A]">Sensor:</span>
-                  <span className="text-[#1A1D23] font-medium">{selectedSensor === 'sentinel_2' ? 'Sentinel-2 MSI' : 'Landsat 8/9 OLI'}</span>
-                </div>
-                <span className="text-[#D8D5CA] hidden md:inline">|</span>
-                <div className="hidden md:flex items-center gap-1.5 font-mono text-[11px]">
-                  <span className="text-[#8A908A] font-sans">Cursor:</span>
-                  {cursorCoords ? (
-                    <span className="text-[#1A1D23]">{formatLatLng(cursorCoords.lat, cursorCoords.lng)}</span>
-                  ) : (
-                    <span className="text-[#8A908A] italic font-sans text-[11px]">Move cursor over map</span>
+              {(activeTool === 'correct' || pendingCorrections) && !stages && (
+                <section className="map-card correct-card" aria-label="Corrections">
+                  <p>
+                    {corrections.length === 0
+                      ? 'Click a spot that has the wrong class.'
+                      : <><b>{corrections.length} {corrections.length === 1 ? 'correction' : 'corrections'}.</b> {corrections.length < 5 ? 'A few more spots per class work better.' : 'Ready when you are.'}</>}
+                  </p>
+                  {corrections.length > 0 && (
+                    <ul>
+                      {corrections.map((c, i) => (
+                        <li key={i}><button type="button" onClick={() => setCorrections((all) => all.filter((_, k) => k !== i))} aria-label={`Remove correction ${i + 1}, ${LULC_CLASS_NAMES[c.class_id]}`} title="Remove"><i style={{ background: LULC_COLORS[LULC_CLASS_NAMES[c.class_id]] }} />{LULC_CLASS_NAMES[c.class_id]}<X /></button></li>
+                      ))}
+                    </ul>
                   )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {aoiAreaHa ? (
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C96B3C]"></span>
-                    <span className="text-[#1A1D23] font-medium font-mono">{aoiAreaHa.toFixed(1)} ha AOI</span>
+                  <div className="flex flex-wrap gap-2">
+                    {pendingCorrections && <button type="button" className="gc-btn gc-btn-sm gc-btn-primary" onClick={() => void analyse()}>Run again with these</button>}
+                    <button type="button" className="gc-btn gc-btn-sm" onClick={() => pickTool('correct')}>{activeTool === 'correct' ? 'Done' : 'Add more'}</button>
                   </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-[#8A908A]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D8D5CA]"></span>
-                    <span>No AOI</span>
-                  </div>
-                )}
-                <span className="text-[#D8D5CA] hidden lg:inline">|</span>
-                <div className="text-[10px] text-[#8A908A] hidden lg:block tracking-wide">
-                  GEE &middot; Copernicus &middot; ESA &middot; OSM
-                </div>
-              </div>
+                </section>
+              )}
             </div>
 
-            {/* Leaflet Map */}
-            <MapComponent
-              onAOIDrawn={handleAOIDrawn}
-              onCursorMove={setCursorCoords}
-              aoiCoords={coords}
-              trueColorUrl={tileUrls.trueColor}
-              falseColorUrl={tileUrls.falseColor}
-              ndviUrl={tileUrls.ndvi}
-              classifiedUrl={tileUrls.classified}
-              baselineTrueColorUrl={tileUrls.baselineTrueColor}
-              baselineFalseColorUrl={tileUrls.baselineFalseColor}
-              baselineNdviUrl={tileUrls.baselineNdvi}
-              baselineClassifiedUrl={tileUrls.baselineClassified}
-              compareMode={compareMode}
-              activeTimePeriod={activeTimePeriod}
-              opacity={opacity}
-              activeLayer={activeLayer}
-              mapCenter={mapCenter}
-              mapZoom={mapZoom}
-              searchLocation={selectedLocation}
-              confidenceVisible={confidenceVisible}
-              confidenceThreshold={confidenceThreshold}
-              measurementMode={measurementMode}
-              noteMode={noteMode}
-              notes={mapNotes}
-              onNoteAdd={handleMapNoteAdd}
-              swipeActive={swipeActive}
-              onSwipeActiveChange={setSwipeActive}
-              smartSelectMode={smartSelectMode}
-              onSmartSelectClick={handleSmartSelectClick}
-              buildingFootprintsGeoJSON={buildingFootprints}
-              showBuildings={showBuildingLayer}
-              onSetAOIAtPoint={handleCreateAOIAtPoint}
-              slopeUrl={tileUrls.slope}
-              elevationUrl={tileUrls.elevation}
-              hillshadeUrl={tileUrls.hillshade}
-              ndbiUrl={tileUrls.ndbi}
-              mndwiUrl={tileUrls.mndwi}
-              nbrUrl={tileUrls.nbr}
-              sarUrl={tileUrls.sar}
-              climateTempUrl={tileUrls.climateTemp}
-              climatePrecipUrl={tileUrls.climatePrecip}
-              climateSoilUrl={tileUrls.climateSoil}
-              landsatTrueColorUrl={tileUrls.landsatTrueColor}
-              landsatFalseColorUrl={tileUrls.landsatFalseColor}
-              landsatNdviUrl={tileUrls.landsatNdvi}
-              changeYearUrl={tileUrls.changeYear}
-              changeMagnitudeUrl={tileUrls.changeMagnitude}
-              spectralInspectorMode={spectralInspectorMode}
-              onSpectralInspectorClick={handleSpectralInspect}
-              inspectedSpectralCoord={spectralPixelData?.coordinate}
-              timelineMode={timelineMode}
-              onTimelineClick={handleTimelineInspect}
-              inspectedTimelineCoord={timelineData?.coordinates}
-              transectMode={transectMode}
-              onTransectDrawn={handleTransectDrawn}
-              elevationProfileData={elevationProfileData}
-              onClearElevationProfile={() => setElevationProfileData(null)}
-            />
+            <div className="map-footer">
+              <span data-priority="1">{cursorCoords ? formatLatLng(cursorCoords.lat, cursorCoords.lng) : formatLatLng(mapCenter[0], mapCenter[1])}</span>
+              <span className="ml-auto">{hasArea ? `${Math.round(aoiAreaHa ?? 0).toLocaleString()} ha` : 'No area drawn'}</span>
+            </div>
 
+            <div className="map-holder" data-tour="map">
+              <MapComponent
+                onAOIDrawn={handleAOIDrawn}
+                onCursorMove={setCursorCoords}
+                aoiCoords={coords}
+                trueColorUrl={tileUrls.trueColor}
+                falseColorUrl={tileUrls.falseColor}
+                ndviUrl={tileUrls.ndvi}
+                classifiedUrl={tileUrls.classified}
+                opacity={opacity}
+                activeLayer={activeLayer}
+                mapCenter={mapCenter}
+                mapZoom={mapZoom}
+                searchLocation={selectedLocation}
+                confidenceVisible={confidenceVisible}
+                confidenceUrl={tileUrls.confidence}
+                measurementMode={activeTool === 'measure'}
+                noteMode={activeTool === 'notes'}
+                notes={mapNotes}
+                onNoteAdd={handleMapNoteAdd}
+                swipeActive={activeTool === 'swipe'}
+                onSwipeActiveChange={(on) => { if (!on) setActiveTool('pan'); }}
+                correctMode={activeTool === 'correct'}
+                corrections={corrections}
+                onCorrectionAdd={addCorrection}
+                buildingFootprintsGeoJSON={buildingFootprints}
+                showBuildings={showBuildingLayer}
+                onSetAOIAtPoint={handleCreateAOIAtPoint}
+                slopeUrl={tileUrls.slope}
+                elevationUrl={tileUrls.elevation}
+                hillshadeUrl={tileUrls.hillshade}
+                ndbiUrl={tileUrls.ndbi}
+                mndwiUrl={tileUrls.mndwi}
+                nbrUrl={tileUrls.nbr}
+                sarUrl={tileUrls.sar}
+                climateTempUrl={tileUrls.climateTemp}
+                climatePrecipUrl={tileUrls.climatePrecip}
+                climateSoilUrl={tileUrls.climateSoil}
+                landsatTrueColorUrl={tileUrls.landsatTrueColor}
+                landsatFalseColorUrl={tileUrls.landsatFalseColor}
+                landsatNdviUrl={tileUrls.landsatNdvi}
+                changeYearUrl={tileUrls.changeYear}
+                changeMagnitudeUrl={tileUrls.changeMagnitude}
+                spectralInspectorMode={activeTool === 'spectral'}
+                onSpectralInspectorClick={handleSpectralInspect}
+                inspectedSpectralCoord={spectralPixelData?.coordinate}
+                timelineMode={activeTool === 'timeline'}
+                onTimelineClick={handleTimelineInspect}
+                inspectedTimelineCoord={timelineData?.coordinates}
+                transectMode={activeTool === 'transect'}
+                onTransectDrawn={handleTransectDrawn}
+                elevationProfileData={elevationProfileData}
+                onClearElevationProfile={() => setElevationProfileData(null)}
+              />
+            </div>
 
-
-            {/* Spectral Band Inspector Floating Drawer */}
             {(spectralPixelData || loadingPixelInspect) && (
-              <SpectralInspectorPanel
-                data={spectralPixelData}
-                loading={loadingPixelInspect}
-                onClose={() => {
-                  setSpectralPixelData(null);
-                  setSpectralInspectorMode(false);
-                }}
-              />
+              <SpectralInspectorPanel data={spectralPixelData} loading={loadingPixelInspect} onClose={() => { setSpectralPixelData(null); setActiveTool('pan'); }} />
             )}
-
-            {/* Historical Pixel Timeline & Disturbance Tracker Floating Drawer */}
             {(timelineData || loadingTimeline) && (
-              <PixelTimelinePanel
-                data={timelineData}
-                loading={loadingTimeline}
-                onClose={() => {
-                  setTimelineData(null);
-                  setTimelineMode(false);
-                }}
-              />
+              <PixelTimelinePanel data={timelineData} loading={loadingTimeline} onClose={() => { setTimelineData(null); setActiveTool('pan'); }} />
             )}
-
-            {/* Multi-Temporal Disturbance & Trend Break Panel (LandTrendr) */}
-            {(showChangePanel || changeDetectionData || loadingChangeDetection) && (
+            {showChangePanel && (
               <ChangeDetectionPanel
                 data={changeDetectionData}
                 loading={loadingChangeDetection}
@@ -3470,1225 +1857,156 @@ export default function Home() {
                 activeLayer={activeLayer}
               />
             )}
-
-
-            {/* Temporal period swapper (in compare mode) */}
-            {compareMode && !swipeActive && (tileUrls.classified || tileUrls.trueColor) && (
-              <DraggableContainer centerHorizontally defaultPosition={{ x: 0, y: 16 }} zIndex={1002}>
-                <div className="bg-[#121410]/95 backdrop-blur-md border border-[#2E3429] p-1 rounded shadow-2xl flex gap-1 cursor-grab active:cursor-grabbing">
-                  <button
-                    onClick={() => setActiveTimePeriod('target')}
-                    className={`px-3 py-1.5 rounded text-[11px] font-medium mono transition cursor-pointer ${
-                      activeTimePeriod === 'target'
-                        ? 'bg-[#306840]/20 text-[#F9FAFB] border border-[#306840]'
-                        : 'text-neutral-400 hover:text-[#F9FAFB]'
-                    }`}
-                  >
-                    Target ({startDate.slice(0, 4)})
-                  </button>
-                  <button
-                    onClick={() => setActiveTimePeriod('baseline')}
-                    className={`px-3 py-1.5 rounded text-[11px] font-medium mono transition cursor-pointer ${
-                      activeTimePeriod === 'baseline'
-                        ? 'bg-[#F59E0B]/20 text-[#F8FAFC] border border-[#F59E0B]'
-                        : 'text-[#94A3B8] hover:text-[#F8FAFC]'
-                    }`}
-                  >
-                    Baseline ({compareStartDate.slice(0, 4)})
-                  </button>
-                </div>
-              </DraggableContainer>
-            )}
           </div>
-
-          {/* Draggable Divider between Map Canvas and Analytics Report */}
-          <div
-            className={`analytics-resizer ${isDraggingAnalytics ? 'dragging' : ''}`}
-            onMouseDown={handleResizeStart}
-            onTouchStart={handleResizeStart}
-            onDoubleClick={() => setAnalyticsExpanded(prev => !prev)}
-            title={analyticsExpanded ? "Drag down to close report, drag up to expand. Double-click to toggle." : "Drag up to open report. Double-click to expand."}
-          >
-            <div className="analytics-resizer-handle" />
-            <div className="analytics-resizer-hint">
-              <GripHorizontal className="w-3.5 h-3.5 text-[#8A908A]" />
-            </div>
-          </div>
-
-          {/* ---------- Analytics area (Bottom) ---------- */}
-          <div 
-            className={`analytics ${analyticsExpanded ? 'expanded' : 'collapsed'} bg-[#FAF9F5]`}
-            style={
-              analyticsExpanded 
-                ? { 
-                    height: `${analyticsHeight}px`, 
-                    maxHeight: '80vh',
-                    transition: isDraggingAnalytics ? 'none' : undefined 
-                  } 
-                : { 
-                    height: '44px', 
-                    maxHeight: '44px',
-                    transition: isDraggingAnalytics ? 'none' : undefined 
-                  }
-            }
-          >
-            <div className="analytics-head border-b border-[#D8D5CA] pb-2 mb-3">
-              <div className="flex items-center gap-6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveAnalyticsTab('analysis');
-                    if (!analyticsExpanded) setAnalyticsExpanded(true);
-                  }}
-                  className={`text-xs pb-1 cursor-pointer transition ${
-                    activeAnalyticsTab === 'analysis'
-                      ? 'font-semibold text-[#1A1D23] border-b-2 border-[#D9622B]'
-                      : 'font-medium text-[#69706A] hover:text-[#1A1D23] border-b-2 border-transparent'
-                  }`}
-                >
-                  Classification Analysis
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveAnalyticsTab('statistics');
-                    if (!analyticsExpanded) setAnalyticsExpanded(true);
-                  }}
-                  className={`text-xs pb-1 cursor-pointer transition ${
-                    activeAnalyticsTab === 'statistics'
-                      ? 'font-semibold text-[#1A1D23] border-b-2 border-[#D9622B]'
-                      : 'font-medium text-[#69706A] hover:text-[#1A1D23] border-b-2 border-transparent'
-                  }`}
-                >
-                  Statistics
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveAnalyticsTab('metadata');
-                    if (!analyticsExpanded) setAnalyticsExpanded(true);
-                  }}
-                  className={`text-xs pb-1 cursor-pointer transition ${
-                    activeAnalyticsTab === 'metadata'
-                      ? 'font-semibold text-[#1A1D23] border-b-2 border-[#D9622B]'
-                      : 'font-medium text-[#69706A] hover:text-[#1A1D23] border-b-2 border-transparent'
-                  }`}
-                >
-                  Metadata
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {statistics && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={triggerPdfBriefing}
-                      disabled={generatingPdf}
-                      className="px-2.5 py-1 bg-transparent hover:bg-[#F4F1E8] border border-[#D8D5CA] text-[#1A1D23] rounded text-xs cursor-pointer flex items-center gap-1.5 transition"
-                    >
-                      {generatingPdf ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D9622B]" />
-                          <span>Generating Briefing...</span>
-                        </>
-                      ) : (
-                        <>
-                          <FileText className="w-3.5 h-3.5 text-[#D9622B]" />
-                          <span>Executive Briefing PDF</span>
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={printReport}
-                      className="px-2.5 py-1 bg-transparent hover:bg-[#F4F1E8] border border-[#D8D5CA] text-[#1A1D23] rounded text-xs cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-[#69706A]" /> Print report
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setAnalyticsExpanded(!analyticsExpanded)}
-                  className="p-1 text-[#69706A] hover:text-[#1A1D23] transition cursor-pointer ml-2"
-                  title={analyticsExpanded ? "Collapse Analysis" : "Expand Analysis"}
-                >
-                  {analyticsExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {analyticsExpanded && (
-              <div className="overflow-y-auto max-h-[calc(80vh-60px)] pr-1">
-                {/* Tab 1: Classification Analysis */}
-                {activeAnalyticsTab === 'analysis' && (
-                  <>
-                {/* Empty state if not classified yet */}
-                {!statistics && (
-                  <div className="space-y-4">
-                    <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded p-4 flex items-center gap-3 text-xs text-[#69706A]">
-                      <div className="w-7 h-7 rounded bg-[#F4F1E8] border border-[#D8D5CA] flex items-center justify-center text-[#69706A] flex-shrink-0">
-                        <Layers className="w-4 h-4" />
-                      </div>
-                      <span>Class breakdown and area totals appear here once a classification run finishes.</span>
-                    </div>
-
-                    {/* Pre-classification Climate Reanalysis Access */}
-                    <ClimateContextCard
-                      data={climateData}
-                      loading={loadingClimate}
-                      onAnalyzeClimate={fetchClimateContext}
-                      activeClimateOverlay={activeClimateOverlay}
-                      onToggleClimateOverlay={handleToggleClimateOverlay}
-                    />
-                  </div>
-                )}
-
-                {/* Full analytics dashboard once classified */}
-                {statistics && (
-                  <div className="space-y-6 pt-2">
-                    {/* Smart Result Summary */}
-                    {smartResultSummary.length > 0 && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5">
-                        {smartResultSummary.map((insight) => (
-                          <div
-                            key={insight.label}
-                            className="p-3 bg-[#1A1D17] border border-[#2E3429] rounded"
-                          >
-                            <div className="flex items-center justify-between text-[10px] uppercase font-semibold text-neutral-400">
-                              <span>{insight.label}</span>
-                              {insight.tone === 'positive' && <CheckCircle className="w-3.5 h-3.5 text-[#10B981]" />}
-                              {insight.tone === 'warning' && <AlertTriangle className="w-3.5 h-3.5 text-[#F59E0B]" />}
-                              {insight.tone === 'critical' && <ShieldAlert className="w-3.5 h-3.5 text-[#F43F5E]" />}
-                              {insight.tone === 'neutral' && <Info className="w-3.5 h-3.5 text-[#E0DCD3]" />}
-                            </div>
-                            <p className="text-base font-bold text-[#F9FAFB] mt-1.5 mono">{insight.value}</p>
-                            <p className="text-[11px] text-neutral-400 mt-1 leading-normal">{insight.detail}</p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Temporal Change Detection Matrix */}
-                    {compareMode && referenceStatistics && (
-                      <div className="p-3.5 bg-[#1A1D17] border border-[#2E3429] rounded space-y-3">
-                        <div className="flex justify-between items-center border-b border-[#2E3429] pb-2">
-                          <span className="text-xs font-semibold text-[#F9FAFB] flex items-center gap-1.5">
-                            <TrendingUp className="w-3.5 h-3.5 text-[#E0DCD3]" /> Temporal Change Matrix
-                          </span>
-                          <span className="text-[10px] mono text-neutral-400">
-                            {startDate.slice(0, 4)} vs {compareStartDate.slice(0, 4)}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                          {LULC_CLASS_NAMES.map((className) => {
-                            const valCurrent = statistics[className] || { area_ha: 0, percentage: 0, pixel_count: 0 };
-                            const valRef = referenceStatistics[className] || { area_ha: 0, percentage: 0, pixel_count: 0 };
-                            if (valCurrent.area_ha === 0 && valRef.area_ha === 0) return null;
-
-                            const areaChange = valCurrent.area_ha - valRef.area_ha;
-                            const pctChange = valCurrent.percentage - valRef.percentage;
-                            const changeTone = getTemporalChangeTone(className, areaChange);
-
-                            return (
-                              <div
-                                key={className}
-                                className={`p-2.5 rounded border bg-[#1A1D17] flex items-center justify-between ${changeTone.borderClass}`}
-                              >
-                                <div>
-                                  <span className="text-[10.5px] uppercase font-semibold text-neutral-400 block">{className}</span>
-                                  <span className="text-sm font-bold text-[#F9FAFB] mono mt-0.5 block">{valCurrent.area_ha.toFixed(1)} ha</span>
-                                </div>
-                                <div className={`text-right ${changeTone.textClass} mono text-xs font-semibold`}>
-                                  <div className="flex items-center gap-1 justify-end">
-                                    {areaChange < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : areaChange > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : null}
-                                    {areaChange > 0 ? '+' : ''}{areaChange.toFixed(1)} ha
-                                  </div>
-                                  <div className="text-[10px] text-neutral-400">
-                                    {pctChange > 0 ? '+' : ''}{pctChange.toFixed(1)}%
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Recharts Visualization, Building Intelligence, Transition Matrix & Advanced AI Cards */}
-                    <DashboardCharts
-                      statistics={statistics}
-                      totalArea={totalAreaHa}
-                      buildingStats={buildingStats}
-                      aiQualityMetrics={aiQualityMetrics}
-                      transitionData={transitionData}
-                      superResData={superResData}
-                      waterDynamicsData={waterDynamicsData}
-                      canopyHeightData={canopyHeightData}
-                      terrainData={terrainData}
-                      spectralData={spectralData}
-                      loadingSuperRes={loadingSuperRes}
-                      loadingWaterDynamics={loadingWaterDynamics}
-                      loadingCanopyHeight={loadingCanopyHeight}
-                      loadingTerrain={loadingTerrain}
-                      loadingSpectral={loadingSpectral}
-                      onExtractBuildings={extractBuildingFootprints}
-                      extractingBuildings={extractingBuildings}
-                      onTriggerSuperRes={triggerSuperResolution}
-                      onTriggerWaterDynamics={triggerWaterDynamics}
-                      onTriggerCanopyHeight={triggerCanopyHeight}
-                      onTriggerTerrain={triggerAnalyzeTerrain}
-                      onTriggerSpectral={triggerAnalyzeSpectral}
-                      onSelectLayer={(l) => setActiveLayer(l as any)}
-                    />
-
-                    {/* ECMWF ERA5-Land Climate Context Reanalysis */}
-                    <div className="pt-2">
-                      <ClimateContextCard
-                        data={climateData}
-                        loading={loadingClimate}
-                        onAnalyzeClimate={fetchClimateContext}
-                        activeClimateOverlay={activeClimateOverlay}
-                        onToggleClimateOverlay={handleToggleClimateOverlay}
-                      />
-                    </div>
-
-                    {/* Ecological Guidelines */}
-                    {reportInsights && (
-                      <div className="p-3.5 bg-[#1A1D17] border border-[#2E3429] rounded space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-[#F9FAFB]">Conservation notes</span>
-                          <span className="text-[10.5px] text-[#10B981] mono">{reportInsights.healthStatus}</span>
-                        </div>
-                        <ul className="list-disc list-inside space-y-1 text-xs text-neutral-400 leading-relaxed">
-                          {reportInsights.recommendations.map((rec, i) => (
-                            <li key={i}><span className="text-[#E5E7EB]">{rec}</span></li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Tab 2: Statistics */}
-            {activeAnalyticsTab === 'statistics' && (
-              <div className="space-y-5 pt-1">
-                {(() => {
-                  const totalArea = totalAreaHa || (statistics ? Object.values(statistics).reduce((sum, item) => sum + item.area_ha, 0) : (aoiAreaHa || 0));
-                  const totalPixels = statistics ? Object.values(statistics).reduce((sum, item) => sum + item.pixel_count, 0) : 0;
-                  const entries = statistics ? Object.entries(statistics) : [];
-                  const dominantEntry = entries.length > 0 
-                    ? entries.reduce((max, curr) => curr[1].area_ha > max[1].area_ha ? curr : max)
-                    : null;
-                  const dominantName = dominantEntry && dominantEntry[0] ? dominantEntry[0] : 'None';
-                  const dominantPct = dominantEntry && dominantEntry[1] ? dominantEntry[1].percentage : 0;
-                  
-                  // Shannon-Wiener Diversity Index
-                  const shannonDiversity = (statistics && totalArea > 0)
-                    ? -Object.values(statistics).reduce((acc, curr) => {
-                        const p = curr.area_ha / totalArea;
-                        return p > 0 ? acc + p * Math.log(p) : acc;
-                      }, 0)
-                    : 0;
-
-                  // Carbon stock estimate (IPCC Tier-1)
-                  const carbonEstimate = statistics
-                    ? ((statistics['Forest']?.area_ha || 0) * 120 + 
-                       (statistics['Wetland']?.area_ha || 0) * 85 + 
-                       (statistics['Grass']?.area_ha || 0) * 25 + 
-                       (statistics['Shrub']?.area_ha || 0) * 35)
-                    : 0;
-
-                  return (
-                    <>
-                      {/* Top KPI Telemetry Grid */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                        <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-3 rounded-lg shadow-2xs">
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-[#69706A] block">Total Extent Area</span>
-                          <div className="text-base font-bold text-[#1A1D23] mono mt-1">
-                            {totalArea > 0 ? `${totalArea.toFixed(1)} ha` : '—'}
-                          </div>
-                          <div className="text-[10.5px] text-[#69706A] mt-0.5">
-                            {totalArea > 0 ? `${(totalArea / 100).toFixed(2)} km² · ${(totalArea * 2.471).toFixed(0)} ac` : 'No AOI defined'}
-                          </div>
-                        </div>
-
-                        <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-3 rounded-lg shadow-2xs">
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-[#69706A] block">Dominant Land Cover</span>
-                          <div className="flex items-center gap-1.5 mt-1">
-                            {dominantName !== 'None' && (
-                              <span 
-                                className="w-2.5 h-2.5 rounded-full flex-shrink-0" 
-                                style={{ backgroundColor: LULC_COLORS[dominantName] || '#D9622B' }} 
-                              />
-                            )}
-                            <span className="text-base font-bold text-[#1A1D23] truncate">
-                              {dominantName}
-                            </span>
-                          </div>
-                          <div className="text-[10.5px] text-[#69706A] mt-0.5">
-                            {dominantPct > 0 ? `${dominantPct.toFixed(1)}% of total AOI` : 'Pending classification'}
-                          </div>
-                        </div>
-
-                        <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-3 rounded-lg shadow-2xs">
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-[#69706A] block">Diversity Index</span>
-                          <div className="text-base font-bold text-[#1A1D23] mono mt-1">
-                            {shannonDiversity > 0 ? `${shannonDiversity.toFixed(2)} H'` : '—'}
-                          </div>
-                          <div className="text-[10.5px] text-[#69706A] mt-0.5">
-                            {shannonDiversity > 0 ? 'Shannon-Wiener index' : 'Requires classification'}
-                          </div>
-                        </div>
-
-                        <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-3 rounded-lg shadow-2xs">
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-[#69706A] block">Sampled Pixels</span>
-                          <div className="text-base font-bold text-[#1A1D23] mono mt-1">
-                            {totalPixels > 0 ? totalPixels.toLocaleString() : '—'}
-                          </div>
-                          <div className="text-[10.5px] text-[#69706A] mt-0.5">
-                            10m GSD grid resolution
-                          </div>
-                        </div>
-
-                        <div className="bg-[#FAF9F5] border border-[#D8D5CA] p-3 rounded-lg shadow-2xs col-span-2 sm:col-span-1">
-                          <span className="text-[10px] uppercase font-semibold tracking-wider text-[#69706A] block">Carbon Stock Est.</span>
-                          <div className="text-base font-bold text-[#306840] mono mt-1">
-                            {carbonEstimate > 0 ? `${Math.round(carbonEstimate).toLocaleString()} tC` : '—'}
-                          </div>
-                          <div className="text-[10.5px] text-[#69706A] mt-0.5">
-                            IPCC Tier-1 biomass model
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* If classified, show full tabular statistical breakdown */}
-                      {statistics ? (
-                        <div className="space-y-4">
-                          {/* Detailed Class Breakdown Table */}
-                          <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl overflow-hidden shadow-2xs">
-                            <div className="p-3 border-b border-[#EFECE3] flex items-center justify-between bg-[#F4F1E8]/50">
-                              <div className="flex items-center gap-2">
-                                <BarChart3 className="w-4 h-4 text-[#D9622B]" />
-                                <span className="text-xs font-bold text-[#1A1D23] tracking-tight">Land Cover Class Distribution</span>
-                              </div>
-                              <span className="text-[11px] font-mono text-[#69706A]">
-                                {Object.keys(statistics).length} active classes
-                              </span>
-                            </div>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left text-xs border-collapse">
-                                <thead>
-                                  <tr className="border-b border-[#EFECE3] bg-[#FAF9F5] text-[10.5px] text-[#69706A] uppercase tracking-wider font-semibold">
-                                    <th className="py-2.5 px-3.5">Class Name</th>
-                                    <th className="py-2.5 px-3 text-right">Area (ha)</th>
-                                    <th className="py-2.5 px-3 text-right">Area (km²)</th>
-                                    <th className="py-2.5 px-3 text-right">Area (Acres)</th>
-                                    <th className="py-2.5 px-3 text-right">Share (%)</th>
-                                    <th className="py-2.5 px-3 text-right">Pixel Count</th>
-                                    <th className="py-2.5 px-3.5 w-36">Proportion</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-[#EFECE3] font-mono text-[11.5px]">
-                                  {Object.entries(statistics).map(([name, data]) => {
-                                    const color = LULC_COLORS[name] || '#8CA0AA';
-                                    return (
-                                      <tr key={name} className="hover:bg-[#F4F1E8]/60 transition-colors">
-                                        <td className="py-2.5 px-3.5 font-sans font-medium text-[#1A1D23] flex items-center gap-2">
-                                          <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                                          <span>{name}</span>
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right text-[#1A1D23] font-semibold">
-                                          {data.area_ha.toFixed(2)}
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right text-[#69706A]">
-                                          {(data.area_ha / 100).toFixed(3)}
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right text-[#69706A]">
-                                          {(data.area_ha * 2.471).toFixed(1)}
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right font-bold text-[#1A1D23]">
-                                          {data.percentage.toFixed(1)}%
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right text-[#69706A]">
-                                          {data.pixel_count.toLocaleString()}
-                                        </td>
-                                        <td className="py-2.5 px-3.5">
-                                          <div className="w-full h-2 bg-[#EFECE3] rounded-full overflow-hidden">
-                                            <div 
-                                              className="h-full rounded-full transition-all duration-300"
-                                              style={{ width: `${Math.min(100, data.percentage)}%`, backgroundColor: color }}
-                                            />
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                                <tfoot>
-                                  <tr className="border-t-2 border-[#D8D5CA] bg-[#FAF9F5] font-semibold text-[11px] text-[#1A1D23]">
-                                    <td className="py-2.5 px-3.5 font-sans">Total AOI Footprint</td>
-                                    <td className="py-2.5 px-3 text-right mono">{totalArea.toFixed(2)} ha</td>
-                                    <td className="py-2.5 px-3 text-right mono">{(totalArea / 100).toFixed(3)} km²</td>
-                                    <td className="py-2.5 px-3 text-right mono">{(totalArea * 2.471).toFixed(1)} ac</td>
-                                    <td className="py-2.5 px-3 text-right mono">100.0%</td>
-                                    <td className="py-2.5 px-3 text-right mono">{totalPixels.toLocaleString()}</td>
-                                    <td className="py-2.5 px-3.5">
-                                      <div className="w-full h-2 bg-[#306840] rounded-full" />
-                                    </td>
-                                  </tr>
-                                </tfoot>
-                              </table>
-                            </div>
-                          </div>
-
-                          {/* Ecological Indices & Landscape Metrics Grid */}
-                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                            <div className="p-3 bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl">
-                              <div className="text-[10px] font-semibold uppercase text-[#69706A] tracking-wider">Green Canopy Coverage</div>
-                              <div className="text-lg font-bold text-[#306840] mono mt-1">
-                                {(((statistics['Forest']?.percentage || 0) + (statistics['Grass']?.percentage || 0) + (statistics['Wetland']?.percentage || 0))).toFixed(1)}%
-                              </div>
-                              <p className="text-[11px] text-[#69706A] mt-0.5">Forest, grass, and wetland canopy</p>
-                            </div>
-
-                            <div className="p-3 bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl">
-                              <div className="text-[10px] font-semibold uppercase text-[#69706A] tracking-wider">Impervious Surface</div>
-                              <div className="text-lg font-bold text-[#C4281B] mono mt-1">
-                                {(statistics['Urban']?.percentage || 0).toFixed(1)}%
-                              </div>
-                              <p className="text-[11px] text-[#69706A] mt-0.5">Built structures and paved ground</p>
-                            </div>
-
-                            <div className="p-3 bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl">
-                              <div className="text-[10px] font-semibold uppercase text-[#69706A] tracking-wider">Surface Moisture / Water</div>
-                              <div className="text-lg font-bold text-[#419BDF] mono mt-1">
-                                {(statistics['Water']?.percentage || 0).toFixed(1)}%
-                              </div>
-                              <p className="text-[11px] text-[#69706A] mt-0.5">Lakes, rivers, reservoirs, estuaries</p>
-                            </div>
-
-                            <div className="p-3 bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl">
-                              <div className="text-[10px] font-semibold uppercase text-[#69706A] tracking-wider">Exposed / Bare Ground</div>
-                              <div className="text-lg font-bold text-[#A59B8F] mono mt-1">
-                                {(statistics['Bare Land']?.percentage || 0).toFixed(1)}%
-                              </div>
-                              <p className="text-[11px] text-[#69706A] mt-0.5">Bare soil, rocks, open ground</p>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        /* Fallback when not yet classified: Show Geometry & Extent Telemetry */
-                        <div className="p-5 bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl space-y-4">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EFECE3] pb-3">
-                            <div>
-                              <h4 className="text-xs font-bold text-[#1A1D23] flex items-center gap-2">
-                                <Target className="w-4 h-4 text-[#D9622B]" />
-                                Area of Interest (AOI) Geometry Telemetry
-                              </h4>
-                              <p className="text-xs text-[#69706A] mt-0.5">
-                                {coords.length > 0 
-                                  ? `Polygon with ${coords.length} vertices is defined. Ready for land cover inference.` 
-                                  : 'Draw a boundary or select an AOI on the map to compute geometric statistics.'}
-                              </p>
-                            </div>
-                            {coords.length > 0 && !loadingClassify && (
-                              <button
-                                type="button"
-                                onClick={runClassification}
-                                className="px-3.5 py-1.5 bg-[#306840] hover:bg-[#265433] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer flex-shrink-0"
-                              >
-                                <span>Analyze & Classify AOI</span>
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                            <div className="p-3 bg-[#F4F1E8]/50 border border-[#EFECE3] rounded-lg">
-                              <span className="text-[10px] text-[#69706A] uppercase font-semibold">Boundary Vertices</span>
-                              <p className="text-sm font-bold text-[#1A1D23] mono mt-0.5">{coords.length} points</p>
-                            </div>
-                            <div className="p-3 bg-[#F4F1E8]/50 border border-[#EFECE3] rounded-lg">
-                              <span className="text-[10px] text-[#69706A] uppercase font-semibold">Center Latitude</span>
-                              <p className="text-sm font-bold text-[#1A1D23] mono mt-0.5">{mapCenter[0].toFixed(5)}°</p>
-                            </div>
-                            <div className="p-3 bg-[#F4F1E8]/50 border border-[#EFECE3] rounded-lg">
-                              <span className="text-[10px] text-[#69706A] uppercase font-semibold">Center Longitude</span>
-                              <p className="text-sm font-bold text-[#1A1D23] mono mt-0.5">{mapCenter[1].toFixed(5)}°</p>
-                            </div>
-                            <div className="p-3 bg-[#F4F1E8]/50 border border-[#EFECE3] rounded-lg">
-                              <span className="text-[10px] text-[#69706A] uppercase font-semibold">Satellite Sensor</span>
-                              <p className="text-sm font-bold text-[#1A1D23] mt-0.5">Sentinel-2 MSI</p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-            )}
-
-            {/* Tab 3: Metadata (Meta Tag) */}
-            {activeAnalyticsTab === 'metadata' && (
-              <div className="space-y-4 pt-1">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                  
-                  {/* Card 1: Sensor & Platform */}
-                  <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3.5 shadow-2xs space-y-3">
-                    <div className="flex items-center gap-2 border-b border-[#EFECE3] pb-2">
-                      <Satellite className="w-4 h-4 text-[#D9622B]" />
-                      <h4 className="text-xs font-bold text-[#1A1D23] tracking-tight">Sensor & Platform Specs</h4>
-                    </div>
-                    <dl className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Constellation:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">ESA Copernicus Sentinel-2</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Instrument:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">MultiSpectral Instrument (MSI)</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Product Level:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">Level-2A BOA Reflectance</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Dynamic Range:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">12-bit (0 - 10,000 BOA)</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">GSD Resolution:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">10m VNIR / 20m SWIR</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Revisit Cycle:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">5 days (Constellation)</dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Card 2: Cartographic & Spatial Georeference */}
-                  <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3.5 shadow-2xs space-y-3">
-                    <div className="flex items-center gap-2 border-b border-[#EFECE3] pb-2">
-                      <Target className="w-4 h-4 text-[#D9622B]" />
-                      <h4 className="text-xs font-bold text-[#1A1D23] tracking-tight">Georeferencing & Spatial Bounds</h4>
-                    </div>
-                    <dl className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Coordinate Reference:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">EPSG:4326 (WGS 84)</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Map Projection:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">EPSG:3857 (Web Mercator)</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Bounding Box (N / S):</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right text-[11px]">
-                          {coords.length > 0 
-                            ? `${Math.max(...coords.map(c => c[1])).toFixed(4)}° / ${Math.min(...coords.map(c => c[1])).toFixed(4)}°` 
-                            : '—'}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Bounding Box (E / W):</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right text-[11px]">
-                          {coords.length > 0 
-                            ? `${Math.max(...coords.map(c => c[0])).toFixed(4)}° / ${Math.min(...coords.map(c => c[0])).toFixed(4)}°` 
-                            : '—'}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Centroid Coordinates:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right text-[11px]">
-                          {mapCenter[0].toFixed(4)}°, {mapCenter[1].toFixed(4)}°
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Geometry Vertices:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">{coords.length} vertices</dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Card 3: Temporal & Atmospheric Parameters */}
-                  <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3.5 shadow-2xs space-y-3">
-                    <div className="flex items-center gap-2 border-b border-[#EFECE3] pb-2">
-                      <Calendar className="w-4 h-4 text-[#D9622B]" />
-                      <h4 className="text-xs font-bold text-[#1A1D23] tracking-tight">Temporal & Scene Parameters</h4>
-                    </div>
-                    <dl className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Acquisition Window:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">{startDate} → {endDate}</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Cloud Tolerance:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">&lt; {cloudCover}% scene cloud</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Masking Filter:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">QA60 + SCL Probability</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Compositing Method:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">Cloud-free Median</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Atmospheric Model:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">ESA Sen2Cor BOA</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">STAC Collection:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-[10.5px] text-right">COPERNICUS/S2_SR_HARMONIZED</dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Card 4: Machine Learning Pipeline */}
-                  <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3.5 shadow-2xs space-y-3">
-                    <div className="flex items-center gap-2 border-b border-[#EFECE3] pb-2">
-                      <Database className="w-4 h-4 text-[#D9622B]" />
-                      <h4 className="text-xs font-bold text-[#1A1D23] tracking-tight">Machine Learning Pipeline</h4>
-                    </div>
-                    <dl className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Classifier Model:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">Random Forest (GEE Cluster)</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Ensemble Trees:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">100 Decision Trees</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Input Feature Bands:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">B2, B3, B4, B8, B11, B12</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Spectral Indices:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">NDVI, MNDWI, NDBI</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Ground Truth Data:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">ESA WorldCover 10m v200</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Backend Engine:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">Google Earth Engine Python API</dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Card 5: Session & Execution Telemetry */}
-                  <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3.5 shadow-2xs space-y-3">
-                    <div className="flex items-center gap-2 border-b border-[#EFECE3] pb-2">
-                      <Activity className="w-4 h-4 text-[#D9622B]" />
-                      <h4 className="text-xs font-bold text-[#1A1D23] tracking-tight">Execution & Session Status</h4>
-                    </div>
-                    <dl className="space-y-2 text-xs">
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Cloud Connection:</dt>
-                        <dd className="text-[#306840] font-semibold text-right flex items-center gap-1 justify-end">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#306840]" />
-                          {geeConnected === false ? 'Offline / Fallback' : 'Connected to GEE'}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Inference Latency:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">
-                          {processingTime !== null ? `${processingTime}s` : (tileUrls.classified ? '< 3.5s (Cached)' : 'Pending classification')}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Active Layers:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">{readyLayersCount} / {layerStack.length} ready</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Saved analyses:</dt>
-                        <dd className="text-[#1A1D23] font-medium text-right">This browser</dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-[#69706A]">Export Formats:</dt>
-                        <dd className="text-[#1A1D23] font-mono text-right">GeoTIFF, GeoJSON, PDF</dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Card 6: Raw STAC / Scene Metadata JSON Inspector */}
-                  <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl p-3.5 shadow-2xs space-y-3">
-                    <div className="flex items-center gap-2 border-b border-[#EFECE3] pb-2">
-                      <FileText className="w-4 h-4 text-[#D9622B]" />
-                      <h4 className="text-xs font-bold text-[#1A1D23] tracking-tight">Raw Metadata Inspector</h4>
-                    </div>
-                    <div className="bg-[#F4F1E8] border border-[#EFECE3] rounded-lg p-2.5 max-h-36 overflow-y-auto">
-                      <pre className="text-[10.5px] font-mono text-[#1A1D23] whitespace-pre-wrap leading-relaxed">
-                        {JSON.stringify({
-                          satellite: "COPERNICUS/S2_SR_HARMONIZED",
-                          sensor: "Sentinel-2 MSI Level-2A",
-                          projection: "EPSG:4326",
-                          date_range: [startDate, endDate],
-                          cloud_cover_max: cloudCover,
-                          bands: ["B2", "B3", "B4", "B8", "B11", "B12"],
-                          spatial_resolution_meters: 10,
-                          aoi_area_ha: aoiAreaHa ? Number(aoiAreaHa.toFixed(2)) : null,
-                          coordinates_count: coords.length,
-                          classification_status: tileUrls.classified ? "completed" : "standby",
-                          classes: Object.keys(statistics || {})
-                        }, null, 2)}
-                      </pre>
-                    </div>
-                  </div>
-
-                </div>
-              </div>
-            )}
-              </div>
-            )}
-          </div>
-
         </main>
 
-        {/* ---------- Right rail (Layers, Tools & Export) ---------- */}
-        <aside className={`rail rail-right ${rightRailCollapsed ? 'collapsed' : ''}`} aria-label="Layers and analysis controls">
-          <div className="rail-header bg-[#FAF9F5] border-b border-[#D8D5CA]">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#1A1D23]">
-              <Layers className="w-4 h-4 text-[#D9622B]" />
-              <span>Layers & Tools</span>
+        {/* ---------- Results and layers ---------- */}
+        <aside className={`rail rail-right ${rightRailCollapsed ? 'collapsed' : ''}`} aria-label="Results and layers" inert={rightRailCollapsed}>
+          <div className="rail-header">
+            <div className="rail-tabs" role="tablist" aria-label="Results and layers">
+              <button type="button" role="tab" aria-selected={rightTab === 'results'} onClick={() => setRightTab('results')}>Results</button>
+              <button type="button" role="tab" aria-selected={rightTab === 'layers'} onClick={() => setRightTab('layers')}>Layers</button>
             </div>
-            <button
-              type="button"
-              onClick={() => setRightRailCollapsed(true)}
-              className="p-1 rounded text-[#69706A] hover:text-[#1A1D23] hover:bg-[#F4F1E8] transition cursor-pointer"
-              title="Collapse layers panel"
-            >
-              <PanelRightClose className="w-4 h-4" />
-            </button>
+            <button type="button" className="gc-icon-btn" onClick={() => setRightRailCollapsed(true)} aria-label="Fold this panel" title="Fold this panel"><PanelRightClose /></button>
           </div>
-
-          <div className="p-3 space-y-3 overflow-y-auto max-h-[calc(100vh-50px)]">
-            {/* Satellite Layers Dedicated Card matching Image 1 */}
-            <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-2xl shadow-xs overflow-hidden">
-              <div 
-                className="p-3.5 flex items-center justify-between cursor-pointer select-none border-b border-[#EFECE3] bg-[#FAF9F5] hover:bg-[#F4F1E8]/50 transition"
-                onClick={() => setPhase4Open(!phase4Open)}
-              >
-                <div className="flex items-center gap-2">
-                  <img src="/layer-thumbnails/header_icon.png" alt="" className="w-5 h-5 object-contain flex-shrink-0" />
-                  <span className="text-[13.5px] font-bold text-[#1A1D23] tracking-tight">Satellite Layers</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-[#69706A] font-semibold">
-                    {readyLayersCount}/{layerStack.length}
-                  </span>
-                  <span className="text-[#69706A]">
-                    {phase4Open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </span>
-                </div>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {phase4Open && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeInOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="divide-y divide-[#EFECE3] px-2 py-1">
-                      {/* Base map row */}
-                      {(() => {
-                        const isVisible = layerVisibility.none !== false;
-                        return (
-                          <div
-                            className={`flex items-center justify-between py-2 px-1 hover:bg-[#F4F1E8]/70 transition cursor-pointer rounded-md group ${isVisible ? '' : 'opacity-50'}`}
-                            onClick={() => handleToggleLayer('none')}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <img
-                                src="/layer-thumbnails/base_map.png"
-                                alt="Base map"
-                                className="w-9 h-9 rounded object-cover flex-shrink-0 border border-[#D8D5CA]/60"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-[#1A1D23] truncate">Base map</div>
-                                <div className="text-[10.5px] text-[#69706A] truncate">Cartographic reference</div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleLayer('none');
-                                }}
-                                className="text-[#69706A] hover:text-[#1A1D23] transition-colors p-1 rounded cursor-pointer"
-                              >
-                                {isVisible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-[#8A908A]" />}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* 12 Satellite Overlays */}
-                      {layerStack.map((layer) => {
-                        const isVisible = layerVisibility[layer.key] !== false;
-                        return (
-                          <div
-                            key={layer.key}
-                            className={`flex items-center justify-between py-2 px-1 hover:bg-[#F4F1E8]/70 transition cursor-pointer rounded-md group ${isVisible ? '' : 'opacity-50'}`}
-                            onClick={() => handleToggleLayer(layer.key)}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <img
-                                src={layer.thumbnail}
-                                alt={layer.label}
-                                className="w-9 h-9 rounded object-cover flex-shrink-0 border border-[#D8D5CA]/60"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-[#1A1D23] truncate flex items-center gap-1.5">{layer.label}{layer.hasUrl && <span className="w-1.5 h-1.5 rounded-full bg-[#C96B3C]" title="Computed for current AOI" />}</div>
-                                <div className="text-[10.5px] text-[#69706A] truncate">{layer.sub}</div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleLayer(layer.key);
-                                }}
-                                className="text-[#69706A] hover:text-[#1A1D23] transition-colors p-1 rounded cursor-pointer"
-                              >
-                                {isVisible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-[#8A908A]" />}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Opacity slider & Controls footer */}
-                    <div className="p-3 bg-[#F4F1E8] border-t border-[#EFECE3] space-y-2">
-                      <div className="flex items-center justify-between text-xs text-[#69706A]">
-                        <span className="font-medium text-[11px]">Overlay opacity</span>
-                        <span className="mono text-[#1A1D23] font-semibold text-xs">{Math.round(opacity * 100)}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="10"
-                        max="100"
-                        value={opacity * 100}
-                        onChange={(e) => setOpacity(Number(e.target.value) / 100)}
-                        className="w-full accent-[#D9622B] h-1.5 bg-[#D8D5CA] rounded-lg appearance-none cursor-pointer"
-                      />
-
-                      {/* Confidence toggle */}
-                      {confidenceReady && (
-                        <div className="pt-2 border-t border-[#D8D5CA] flex items-center justify-between text-xs text-[#69706A]">
-                          <span className="text-[11px]">Confidence mask</span>
-                          <button
-                            type="button"
-                            onClick={() => setConfidenceVisible(!confidenceVisible)}
-                            className={`text-[10px] px-2 py-0.5 rounded font-medium cursor-pointer transition ${
-                              confidenceVisible
-                                ? 'bg-[#6F8060] text-white'
-                                : 'bg-[#FAF9F5] border border-[#D8D5CA] text-[#69706A]'
-                            }`}
-                          >
-                            {confidenceVisible ? 'ON' : 'OFF'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Analysis Tools Card matching mockup */}
-            <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-2xl shadow-xs overflow-hidden">
-              <div 
-                className="p-3.5 flex items-center justify-between cursor-pointer select-none border-b border-[#EFECE3] bg-[#FAF9F5] hover:bg-[#F4F1E8]/50 transition"
-                onClick={() => {
-                  const next = !phase5Open;
-                  setPhase5Open(next);
-                  if (next) setExportsOpen(false);
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <PlusSquare className="w-4 h-4 text-[#69706A]" />
-                  <span className="text-[13.5px] font-bold text-[#1A1D23] tracking-tight">Analysis Tools</span>
-                </div>
-                <span className="text-[#69706A]">
-                  {phase5Open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </span>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {phase5Open && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeInOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="p-3 space-y-3 bg-[#FAF9F5]">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => triggerTool('measure')}
-                          className={`py-1.5 px-2 text-xs rounded border transition flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
-                            measurementMode
-                              ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                              : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border-[#D8D5CA]'
-                          }`}
-                        >
-                          <Ruler className="w-3.5 h-3.5" /> Measure
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => triggerTool('transect')}
-                          className={`py-1.5 px-2 text-xs rounded border transition flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
-                            transectMode
-                              ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                              : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border-[#D8D5CA]'
-                          }`}
-                        >
-                          <Mountain className="w-3.5 h-3.5" /> Transect
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => triggerTool('spectral')}
-                          className={`py-1.5 px-2 text-xs rounded border transition flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
-                            spectralInspectorMode
-                              ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                              : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border-[#D8D5CA]'
-                          }`}
-                        >
-                          <Activity className="w-3.5 h-3.5" /> Spectral
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => triggerTool('timeline')}
-                          className={`py-1.5 px-2 text-xs rounded border transition flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
-                            timelineMode
-                              ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                              : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border-[#D8D5CA]'
-                          }`}
-                        >
-                          <History className="w-3.5 h-3.5" /> Timeline
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => triggerTool('swipe')}
-                          className={`py-1.5 px-2 text-xs rounded border transition flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
-                            swipeActive
-                              ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                              : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border-[#D8D5CA]'
-                          }`}
-                        >
-                          <Columns2 className="w-3.5 h-3.5" /> Swipe
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => triggerTool('notes')}
-                          className={`py-1.5 px-2 text-xs rounded border transition flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
-                            noteMode
-                              ? 'bg-[#D9622B] text-white border-[#D9622B]'
-                              : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border-[#D8D5CA]'
-                          }`}
-                        >
-                          <StickyNote className="w-3.5 h-3.5" /> Notes · {mapNotes.length}
-                        </button>
-                      </div>
-
-                      {/* Topographic Analysis trigger button */}
-                      <button
-                        type="button"
-                        onClick={triggerAnalyzeTerrain}
-                        disabled={loadingTerrain}
-                        className="w-full py-2 px-2.5 bg-[#F4F1E8] hover:bg-[#E9E6DC] border border-[#D8D5CA] text-[#1A1D23] rounded-lg text-xs cursor-pointer flex items-center justify-center gap-1.5 transition font-medium"
-                      >
-                        {loadingTerrain ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 text-[#D9622B] animate-spin" />
-                            <span>Analyzing DEM...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Mountain className="w-3.5 h-3.5 text-[#D9622B]" />
-                            <span>{terrainData ? "Refresh Terrain & Slope" : "Analyze Terrain & Slope"}</span>
-                          </>
-                        )}
-                      </button>
-
-                      {/* Spectral Indices Analysis trigger button */}
-                      <button
-                        type="button"
-                        onClick={triggerAnalyzeSpectral}
-                        disabled={loadingSpectral}
-                        className="w-full py-2 px-2.5 bg-[#F4F1E8] hover:bg-[#E9E6DC] border border-[#D8D5CA] text-[#1A1D23] rounded-lg text-xs cursor-pointer flex items-center justify-center gap-1.5 transition font-medium"
-                      >
-                        {loadingSpectral ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 text-[#D9622B] animate-spin" />
-                            <span>Computing Band Math...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Activity className="w-3.5 h-3.5 text-[#D9622B]" />
-                            <span>{spectralData ? "Refresh Spectral Indices" : "Analyze Spectral Indices"}</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Exports Card matching mockup */}
-            <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-2xl shadow-xs overflow-hidden">
-              <div 
-                className="p-3.5 flex items-center justify-between cursor-pointer select-none border-b border-[#EFECE3] bg-[#FAF9F5] hover:bg-[#F4F1E8]/50 transition"
-                onClick={() => {
-                  const next = !exportsOpen;
-                  setExportsOpen(next);
-                  if (next) setPhase5Open(false);
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <Download className="w-4 h-4 text-[#69706A]" />
-                  <span className="text-[13.5px] font-bold text-[#1A1D23] tracking-tight">Exports</span>
-                </div>
-                <span className="text-[#69706A]">
-                  {exportsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </span>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {exportsOpen && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeInOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="p-3 space-y-3 bg-[#FAF9F5]">
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold tracking-wide text-[#454B46] uppercase">Export Deliverables</span>
-                          {tileUrls.classified ? (
-                            <span className="text-[10px] text-[#6F8060] font-medium px-2 py-0.5 rounded bg-[#E4E9DF] border border-[#6F8060]/30 font-mono">Ready</span>
-                          ) : coords.length > 0 ? (
-                            <span className="text-[10px] text-[#69706A] px-2 py-0.5 rounded bg-[#F4F1E8] border border-[#D8D5CA] font-mono">AOI Set</span>
-                          ) : (
-                            <span className="text-[10px] text-[#69706A]">Draw AOI</span>
-                          )}
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <div className="flex items-center gap-2">
-                            <select
-                              value={downloadFormat}
-                              onChange={(e) => setDownloadFormat(e.target.value as any)}
-                              className="bg-[#F4F1E8] border border-[#D8D5CA] text-[#1A1D23] rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-0 outline-none font-medium truncate focus:border-[#D9622B]"
-                            >
-                              <option value="kmz">KMZ (Google Earth 3D)</option>
-                              <option value="kml">KML (Placemark XML)</option>
-                              <option value="ipynb">Jupyter Notebook (.ipynb - Folium)</option>
-                              <option value="geotiff">GeoTIFF (Raster)</option>
-                              <option value="png">PNG (Map Image)</option>
-                              <option value="geojson">GeoJSON (Vectors)</option>
-                            </select>
-                            <button
-                              type="button"
-                              onClick={triggerDownload}
-                              disabled={downloading}
-                              className="shrink-0 px-3 py-1.5 bg-[#FAF9F5] hover:bg-[#E9E6DC] border border-[#D8D5CA] text-[#1A1D23] rounded-lg text-xs cursor-pointer flex items-center gap-1.5 transition font-medium whitespace-nowrap shadow-2xs"
-                              title="Export selected format"
-                            >
-                              <Download className="w-3.5 h-3.5 text-[#D9622B]" />
-                              <span>{downloading ? 'Saving...' : 'Save'}</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Executive PDF Briefing Generator Button */}
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={triggerPdfBriefing}
-                            disabled={generatingPdf || !statistics}
-                            className={`w-full py-2 px-3 rounded-lg text-xs font-medium cursor-pointer flex items-center justify-center gap-2 transition shadow-xs ${
-                              statistics
-                                ? 'bg-[#D9622B] hover:bg-[#A84A32] text-white border border-[#A84A32]'
-                                : 'bg-[#F4F1E8] border border-[#D8D5CA] text-[#8A908A] cursor-not-allowed opacity-75'
-                            }`}
-                            title={statistics ? "Download executive PDF briefing report" : "Run classification first to generate full statistics for the PDF report"}
-                          >
-                            {generatingPdf ? (
-                              <>
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                <span>Generating Briefing PDF...</span>
-                              </>
-                            ) : (
-                              <>
-                                <FileText className={`w-3.5 h-3.5 ${statistics ? 'text-white' : 'text-[#8A908A]'}`} />
-                                <span>{statistics ? "Generate Executive Briefing PDF" : "Executive Briefing PDF (Requires Analysis)"}</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        {/* Cartographic Study Area Map Modal Trigger */}
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setIsStudyAreaModalOpen(true)}
-                            disabled={coords.length === 0}
-                            className={`w-full py-2 px-3 rounded-lg text-xs font-medium cursor-pointer flex items-center justify-center gap-2 transition shadow-xs ${
-                              coords.length > 0
-                                ? 'bg-[#FAF9F5] hover:bg-[#F4F1E8] text-[#1A1D23] border border-[#D8D5CA]'
-                                : 'bg-[#F4F1E8] border border-[#D8D5CA] text-[#8A908A] cursor-not-allowed opacity-75'
-                            }`}
-                            title={coords.length > 0 ? "Generate publication-grade study area map layout" : "Define an AOI first to compose a study area map"}
-                          >
-                            <Compass className="w-3.5 h-3.5 text-[#D9622B]" />
-                            <span>Generate Cartographic Study Area Map</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+          <div className="rail-scroll" role="tabpanel">
+            {rightTab === 'results' ? (
+              <ResultsPanel
+                hasArea={hasArea}
+                areaHa={aoiAreaHa}
+                period={period}
+                sensorLabel={sensorLabel}
+                stages={stages}
+                statistics={statistics}
+                totalAreaHa={totalAreaHa}
+                confidence={confidence}
+                meta={resultMeta}
+                stale={stale}
+                confidenceVisible={confidenceVisible}
+                confidenceReady={!!tileUrls.confidence}
+                onToggleConfidence={() => { setConfidenceVisible(!confidenceVisible); if (isPhone()) showPanel('map'); }}
+                correctMode={activeTool === 'correct'}
+                correctionCount={corrections.length}
+                onCorrect={() => pickTool('correct')}
+                onAnalyse={() => void analyse()}
+                onCompare={openCompare}
+                onMonitor={() => setMonitorOpen(true)}
+                onStudyMap={() => setIsStudyAreaModalOpen(true)}
+                onReport={() => setReportOpen(true)}
+                onPdf={triggerPdfBriefing}
+                generatingPdf={generatingPdf}
+                downloading={downloading}
+                onDownload={(f) => void triggerDownload(f)}
+                extras={extras}
+              />
+            ) : (
+              <LayersPanel
+                hasArea={hasArea}
+                layers={layerStack}
+                activeLayer={activeLayer}
+                onSelect={selectLayer}
+                loaderFor={layerLoader}
+                opacity={opacity}
+                onOpacity={setOpacity}
+                buildingCount={buildingStats?.building_count ?? null}
+                showBuildings={showBuildingLayer}
+                onToggleBuildings={() => setShowBuildingLayer(!showBuildingLayer)}
+              />
+            )}
           </div>
         </aside>
 
-        {/* Mobile Backdrop for Drawers */}
-        <div 
-          className={`rail-backdrop ${(!leftRailCollapsed || !rightRailCollapsed || analyticsExpanded) ? 'active' : ''}`}
-          onClick={() => {
-            setLeftRailCollapsed(true);
-            setRightRailCollapsed(true);
-            setAnalyticsExpanded(false);
-          }}
-          aria-hidden="true"
-        />
-
+        <div className={`rail-backdrop ${mobilePanel !== 'map' ? 'active' : ''}`} onClick={() => showPanel('map')} aria-hidden="true" />
       </div>
 
-      {/* STAC Catalog Granules Browser Modal */}
+      <MobileBottomNav active={mobilePanel} onSelect={(p) => showPanel(p === mobilePanel ? 'map' : p)} />
+
+      {/* ---------- Dialogs ---------- */}
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} onPlace={selectLocation} />
+
+      <CompareView
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        areas={compareAreas}
+        start={startDate}
+        end={endDate}
+        settings={classifierSettings}
+        current={statistics && tileUrls.classified && !stale && !corrections.length
+          ? { statistics, totalAreaHa: totalAreaHa ?? 0, tileUrl: tileUrls.classified, meta: resultMeta ?? {} }
+          : null}
+      />
+
+      <MonitorPanel
+        open={monitorOpen}
+        onClose={() => setMonitorOpen(false)}
+        store={monitorStore}
+        coords={coords}
+        suggestedName={areaName}
+        onShowArea={(m) => { setMonitorOpen(false); handleAOIDrawn(m.coords); }}
+      />
+
+      <Dialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        title="Full report"
+        size="full"
+        actions={<button type="button" className="gc-btn gc-btn-sm" onClick={() => window.print()}>Print</button>}
+      >
+        <ReportView
+          areaName={areaName}
+          coords={coords}
+          period={period}
+          sensorLabel={sensorLabel}
+          cloudCover={cloudCover}
+          modelLabel={MODEL_LABELS[modelType]}
+          numTrees={modelType === 'dynamic_world' ? null : numTrees}
+          radar={useSarFusion}
+          processingTime={processingTime}
+          imageQuality={imageQuality}
+          meta={resultMeta}
+          statistics={statistics}
+          totalAreaHa={totalAreaHa}
+          extras={extras.filter((x) => x.id !== 'change')}
+          waterDynamicsData={waterDynamicsData}
+          terrainData={terrainData}
+          spectralData={spectralData}
+          climateData={climateData}
+          loadingClimate={loadingClimate}
+          onClimate={fetchClimateContext}
+          climateOverlay={activeClimateOverlay}
+          onClimateOverlay={handleToggleClimateOverlay}
+          onSelectLayer={(l) => { setActiveLayer(l as typeof activeLayer); setReportOpen(false); }}
+        />
+      </Dialog>
+
+      <Dialog open={saveModalOpen} onClose={() => setSaveModalOpen(false)} title="Save this analysis" size="sm">
+        <form className="gc-dialog-scroll" onSubmit={(e) => { e.preventDefault(); handleSaveWorkspace(); }}>
+          <label className="field"><span>Name</span>
+            <input className="gc-field w-full" value={newWorkspaceName} onChange={(e) => setNewWorkspaceName(e.target.value)} placeholder={areaName} autoFocus />
+          </label>
+          <p className="panel-text">Keeps the area, dates, layers and results in this browser. Use Share for a link that works elsewhere.</p>
+          <button type="submit" className="gc-btn gc-btn-primary mt-4 w-full">Save</button>
+        </form>
+      </Dialog>
+
+      <Dialog open={isWorkspaceLibraryOpen} onClose={() => setIsWorkspaceLibraryOpen(false)} title="Saved analyses" size="md">
+        <div className="gc-dialog-scroll">
+          {savedWorkspaces.length === 0 && <p className="panel-text !mt-0">Nothing saved yet. Draw an area, then press Save in the top bar.</p>}
+          <ul className="saved-list">
+            {savedWorkspaces.map((ws) => (
+              <li key={ws.id}>
+                <div className="min-w-0 flex-1">
+                  <b>{ws.name}</b>
+                  <span>{[ws.layer_state?.statistics ? 'Classified' : 'Not analysed yet', ws.updated_at && new Date(ws.updated_at).toLocaleDateString()].filter(Boolean).join(', ')}</span>
+                </div>
+                <button type="button" className="gc-btn gc-btn-sm" onClick={() => handleRestoreWorkspace(ws)}>Open</button>
+                <button type="button" className="gc-icon-btn" onClick={() => handleDeleteWorkspace(ws.id)} aria-label={`Delete ${ws.name}`} title="Delete"><Trash2 /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Dialog>
+
       <STACBrowserModal
         isOpen={isSTACModalOpen}
         onClose={() => setIsSTACModalOpen(false)}
@@ -4699,348 +2017,42 @@ export default function Home() {
         onApplySceneSettings={(newStart, newEnd, newSensor) => {
           setStartDate(newStart);
           setEndDate(newEnd);
-          setSelectedSensor(newSensor as any);
-          setSuccessMessage(`Applied STAC scene window (${newStart} to ${newEnd}) on ${newSensor === 'landsat' ? 'Landsat 8/9' : 'Sentinel-2'}.`);
+          setSelectedSensor(newSensor as typeof selectedSensor);
         }}
       />
 
-      {/* Study Area Cartographic Map Generator Modal */}
       <StudyAreaMapModal
         isOpen={isStudyAreaModalOpen}
         onClose={() => setIsStudyAreaModalOpen(false)}
         aoiCoords={coords}
         aoiAreaHa={aoiAreaHa}
         mapCenter={mapCenter}
-        mapZoom={mapZoom}
         startDate={startDate}
         endDate={endDate}
-        selectedSensor={selectedSensor}
+        sensorLabel={sensorLabel}
         statistics={statistics || undefined}
-        trueColorUrl={tileUrls.trueColor}
         classifiedUrl={tileUrls.classified}
       />
 
-      {/* Save Workspace State Dialog */}
-      {saveModalOpen && (
-        <div 
-          className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSaveModalOpen(false);
-          }}
-        >
-          <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl shadow-2xl max-w-md w-full p-4 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150 relative z-10">
-            <div className="flex items-center justify-between border-b border-[#EFECE3] pb-3">
-              <div className="flex items-center gap-2">
-                <Save className="w-4 h-4 text-[#D9622B]" />
-                <h3 className="text-sm font-bold text-[#1A1D23]">Save Analysis State</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSaveModalOpen(false)}
-                className="p-1 hover:bg-[#EFECE3] rounded text-[#8A908A] hover:text-[#1A1D23] transition cursor-pointer"
-                title="Close (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-[#69706A] leading-relaxed">
-              Saves your study area, layers, dates, sensor settings and statistics in this browser so you can pick up where you left off.
-            </p>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-[#1A1D23] uppercase tracking-wider">
-                Analysis Project Name
-              </label>
-              <input
-                type="text"
-                value={newWorkspaceName}
-                onChange={(e) => setNewWorkspaceName(e.target.value)}
-                placeholder={selectedLocation?.label ? selectedLocation.label.split(',')[0] : "e.g. Lagos Coastal Wetland Analysis"}
-                className="w-full px-3 py-2 text-xs bg-white border border-[#D8D5CA] focus:border-[#D9622B] rounded-lg outline-none text-[#1A1D23] transition"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSaveWorkspace();
-                }}
-                autoFocus
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFECE3]">
-              <button
-                type="button"
-                onClick={() => setSaveModalOpen(false)}
-                className="px-3 py-1.5 text-xs text-[#69706A] hover:text-[#1A1D23] hover:bg-[#EFECE3] rounded-lg transition cursor-pointer font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSaveWorkspace()}
-                disabled={isSavingWorkspace}
-                className="px-4 py-1.5 text-xs bg-[#D9622B] hover:bg-[#A84A32] text-white font-medium rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
-              >
-                {isSavingWorkspace ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save Analysis</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Saved Analyses & Projects Library Modal */}
-      {isWorkspaceLibraryOpen && (
-        <div 
-          className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsWorkspaceLibraryOpen(false);
-          }}
-        >
-          <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 relative z-10">
-            <div className="flex items-center justify-between border-b border-[#EFECE3] px-4 sm:px-6 py-3 sm:py-4 bg-white/70">
-              <div className="flex items-center gap-2.5">
-                <Folder className="w-4 h-4 text-[#D9622B]" />
-                <h3 className="text-sm font-bold text-[#1A1D23]">Saved Projects & Analyses</h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 bg-[#EAE8E1] text-[#454B46] rounded-full">
-                  {savedWorkspaces.length}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsWorkspaceLibraryOpen(false)}
-                className="p-1 hover:bg-[#EFECE3] rounded text-[#8A908A] hover:text-[#1A1D23] transition cursor-pointer"
-                title="Close (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-3.5 sm:p-6 overflow-y-auto flex-1 space-y-3">
-              {savedWorkspaces.length === 0 ? (
-                <div className="py-12 text-center text-[#8A908A] space-y-3">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-[#EAE8E1] flex items-center justify-center text-[#69706A]">
-                    <Folder className="w-6 h-6 opacity-60" />
-                  </div>
-                  <p className="text-xs font-medium text-[#454B46]">No saved analyses found</p>
-                  <p className="text-[11px] text-[#8A908A] max-w-sm mx-auto">
-                    Draw or import an Area of Interest, configure your layers, and click <strong className="text-[#1A1D23]">Save Analysis</strong> in the top bar to store your project here.
-                  </p>
-                </div>
-              ) : (
-                savedWorkspaces.map((ws) => (
-                  <div
-                    key={ws.id}
-                    className="p-3.5 bg-white border border-[#D8D5CA] hover:border-[#D9622B] rounded-lg transition group flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-2xs"
-                  >
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-xs font-bold text-[#1A1D23] truncate">
-                          {ws.name}
-                        </h4>
-                        {ws.layer_state?.statistics && (
-                          <span className="text-[9px] font-mono px-1.5 py-0.2 bg-[#EAF3EB] text-[#3B7A46] rounded border border-[#3B7A46]/20">
-                            Classified
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 text-[10px] text-[#8A908A]">
-                        <span>{ws.description || 'Geospatial Workspace'}</span>
-                        <span>•</span>
-                        <span>{ws.updated_at ? new Date(ws.updated_at).toLocaleDateString() : 'Recent'}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() => handleRestoreWorkspace(ws)}
-                        className="px-3 py-1.5 bg-[#FAF9F5] hover:bg-[#D9622B] hover:text-white border border-[#D8D5CA] hover:border-[#D9622B] text-[#1A1D23] text-xs font-medium rounded-lg transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                      >
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>Restore on Map</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteWorkspace(ws.id, e)}
-                        className="p-1.5 text-[#8A908A] hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                        title="Delete workspace"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="border-t border-[#EFECE3] px-4 sm:px-6 py-3 bg-[#FAF9F5] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A908A]">
-              <span>Saved in this browser only. Use Share to save a copy to the cloud.</span>
-              <button
-                type="button"
-                onClick={() => setIsWorkspaceLibraryOpen(false)}
-                className="px-3 py-1 text-xs text-[#1A1D23] font-medium hover:bg-[#EAE8E1] rounded transition cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Homogeneous Single Class Guidance Modal */}
-      {singleClassPromptOpen && (
-        <div 
-          className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSingleClassPromptOpen(false);
-          }}
-        >
-          <div className="bg-[#FAF9F5] border border-[#D8D5CA] rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150 relative z-10">
-            {/* Header */}
-            <div className="flex items-start justify-between border-b border-[#EFECE3] pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#FFF3E8] border border-[#F5C29B] flex items-center justify-center text-[#D9622B] shadow-2xs shrink-0">
-                  <Layers className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono px-2 py-0.5 bg-[#FFF0E6] text-[#D9622B] border border-[#F5C29B] rounded-full font-bold uppercase tracking-wider">
-                      One Class Found
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-bold text-[#1A1D23] mt-0.5">
-                    Diverse Landscape Required for Classification
-                  </h3>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSingleClassPromptOpen(false)}
-                className="p-1 hover:bg-[#EFECE3] rounded-lg text-[#8A908A] hover:text-[#1A1D23] transition cursor-pointer"
-                title="Close (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Why this happens */}
-            <div className="p-3.5 bg-[#F4F1E8] border border-[#D8D5CA] rounded-xl space-y-2 text-xs text-[#454B46] leading-relaxed">
-              <div className="font-semibold text-[#1A1D23] flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#D9622B]"></span>
-                <span>Why did this happen?</span>
-              </div>
-              <p>
-                The Area of Interest you selected contains <strong>only one uniform land cover class</strong> across all training pixels (for example, 100% open water, 100% sand desert, or a single crop monoculture).
-              </p>
-              <p>
-                Supervised machine learning classifiers (Random Forest and Deep Neural Nets) learn by finding <strong>decision boundaries between contrasting classes</strong> (such as separating vegetation from water, urban buildings, or bare ground). Without at least 2 distinct classes to compare against, mathematical decision trees cannot be trained.
-              </p>
-            </div>
-
-            {/* How to resolve */}
-            <div className="p-3.5 bg-[#EAF3EB] border border-[#B5D7BB] rounded-xl space-y-2 text-xs text-[#2A5E33]">
-              <div className="font-semibold text-[#1B4323] flex items-center gap-1.5">
-                <CheckCircle className="w-3.5 h-3.5 text-[#3B7A46]" />
-                <span>How to resolve this:</span>
-              </div>
-              <ul className="list-disc list-inside space-y-1 text-[11.5px] text-[#2A5E33]/90">
-                <li><strong>Expand your boundary</strong> slightly to encompass surrounding landscape features.</li>
-                <li><strong>Draw across a transition zone</strong>, such as a coastline, riverbank, forest boundary, or rural-urban edge.</li>
-                <li>Ensure the study area contains at least two distinct terrain types (e.g. water + land, or trees + agriculture).</li>
-              </ul>
-            </div>
-
-            {/* Action buttons */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFECE3]">
-              <button
-                type="button"
-                onClick={() => setSingleClassPromptOpen(false)}
-                className="px-3.5 py-1.5 text-xs text-[#69706A] hover:text-[#1A1D23] hover:bg-[#EFECE3] rounded-lg transition cursor-pointer font-medium"
-              >
-                Got It, Dismiss
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSingleClassPromptOpen(false);
-                  setLeftRailCollapsed(false);
-                  triggerTool('poly');
-                  setSuccessMessage("Draw tool active: Plot vertices across a transition zone containing multiple terrain types (e.g. land & water).");
-                }}
-                className="px-4 py-1.5 text-xs bg-[#D9622B] hover:bg-[#A84A32] text-white font-medium rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-              >
-                <Pentagon className="w-3.5 h-3.5" />
-                <span>Redraw / Expand AOI</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Custom Training Ground-Truth Vector Modal */}
       <CustomTrainingModal
         isOpen={showCustomTrainingModal}
         onClose={() => setShowCustomTrainingModal(false)}
         activeData={customTrainingData}
         onApplyTrainingData={(data) => {
           setCustomTrainingData(data);
-          if (data) {
-            setSuccessMessage("Custom ground-truth field data applied to GEE classifier.");
-          } else {
-            setSuccessMessage("Cleared custom ground-truth data. Classifier will use stratified Dynamic World samples.");
-          }
+          setSuccessMessage(data ? 'Your field samples will be used in the next analysis.' : 'Field samples removed. The next analysis uses Dynamic World samples.');
         }}
       />
 
-      {/* Cloud Projects & Shareable Permalinks Modal */}
       <ProjectShareModal
         isOpen={showProjectShareModal}
         onClose={() => setShowProjectShareModal(false)}
         aoiCoords={coords}
-        layerState={{
-          startDate,
-          endDate,
-          cloudCover,
-          selectedSensor,
-          modelType,
-          numTrees,
-          samplePoints,
-          activeLayer,
-          tileUrls,
-          statistics,
-          totalAreaHa,
-          mapCenter,
-          mapZoom,
-          aoiAreaHa,
-        }}
+        layerState={snapshot}
         onLoadProject={handleLoadProject}
       />
 
-      {/* Mobile tab bar (< 1024 px) */}
-      <MobileBottomNav
-        active={
-          analyticsExpanded ? 'analytics' : !rightRailCollapsed ? 'layers' : !leftRailCollapsed ? 'workflow' : 'map'
-        }
-        onSelect={(panel: MobilePanel) => {
-          const isOpen =
-            (panel === 'workflow' && !leftRailCollapsed) ||
-            (panel === 'layers' && !rightRailCollapsed) ||
-            (panel === 'analytics' && analyticsExpanded);
-          const target = isOpen ? 'map' : panel;
-          setLeftRailCollapsed(target !== 'workflow');
-          setRightRailCollapsed(target !== 'layers');
-          setAnalyticsExpanded(target === 'analytics');
-        }}
-        hasArea={coords.length > 0}
-        readyLayersCount={readyLayersCount}
-        hasResults={!!statistics}
-      />
+      {tourOn && <Tour hasResults={!!statistics && !stages} failed={analysisFailed} onEnd={endTour} onPanel={(p: TourPanel) => { if (p !== 'map' || isPhone()) showPanel(p); }} />}
     </div>
   );
 }

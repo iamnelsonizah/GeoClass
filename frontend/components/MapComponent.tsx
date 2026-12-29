@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { MapContainer, TileLayer, LayersControl, LayerGroup, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import CorrectionTool from './workstation/CorrectionTool';
+import { CONFIDENCE_RAMP } from './workstation/ResultsPanel';
+import type { Correction } from './workstation/types';
 import '@geoman-io/leaflet-geoman-free';
 import {
   ResponsiveContainer,
@@ -40,7 +43,7 @@ export const LULC_CLASSES = [
 // Layer metadata for contextual legend
 const LAYER_INFO: Record<string, { title: string; description: string; bands?: { label: string; color: string }[] }> = {
   true_color: {
-    title: 'True Color (RGB)',
+    title: 'True color',
     description: 'Natural color composite using B4 (Red), B3 (Green), B2 (Blue)',
     bands: [
       { label: 'B4 - Red', color: '#ef4444' },
@@ -49,7 +52,7 @@ const LAYER_INFO: Record<string, { title: string; description: string; bands?: {
     ],
   },
   false_color: {
-    title: 'False Color (NIR)',
+    title: 'False color',
     description: 'Infrared composite: B8 (NIR), B4 (Red), B3 (Green). Vegetation appears bright red.',
     bands: [
       { label: 'B8 - Near-IR', color: '#dc2626' },
@@ -58,7 +61,7 @@ const LAYER_INFO: Record<string, { title: string; description: string; bands?: {
     ],
   },
   ndvi: {
-    title: 'NDVI Vegetation Index',
+    title: 'NDVI, vegetation',
     description: 'Normalized Difference Vegetation Index: (NIR - Red) / (NIR + Red)',
     bands: [
       { label: '< 0 - Water / Bare', color: '#a16207' },
@@ -68,19 +71,19 @@ const LAYER_INFO: Record<string, { title: string; description: string; bands?: {
     ],
   },
   classified: {
-    title: 'Land Cover Classification',
-    description: 'Model output for land use and land cover review',
+    title: 'Land cover',
+    description: 'The classifier’s answer for each pixel',
   },
   landsat_true_color: {
-    title: 'Landsat 8/9 True Color (RGB)',
+    title: 'Landsat true color',
     description: 'Natural visible spectrum composite using Landsat 8/9 OLI Collection 2 Level 2 Surface Reflectance (Red: SR_B4, Green: SR_B3, Blue: SR_B2 at 30m GSD).',
   },
   landsat_false_color: {
-    title: 'Landsat 8/9 False Color (SWIR/NIR/Red)',
+    title: 'Landsat false color',
     description: 'False color infrared composite highlighting vegetation moisture and land boundaries (SWIR 1: SR_B6, NIR: SR_B5, Red: SR_B4 at 30m GSD).',
   },
   landsat_ndvi: {
-    title: 'Landsat 8/9 NDVI Index',
+    title: 'Landsat NDVI',
     description: 'Normalized Difference Vegetation Index: (SR_B5 - SR_B4) / (SR_B5 + SR_B4)',
     bands: [
       { label: '< 0 - Water / Bare', color: '#a16207' },
@@ -227,12 +230,6 @@ interface MapComponentProps {
   climateTempUrl?: string;
   climatePrecipUrl?: string;
   climateSoilUrl?: string;
-  baselineTrueColorUrl?: string;
-  baselineFalseColorUrl?: string;
-  baselineNdviUrl?: string;
-  baselineClassifiedUrl?: string;
-  compareMode?: boolean;
-  activeTimePeriod?: 'target' | 'baseline';
   opacity: number;
   activeLayer: 'none' | 'true_color' | 'false_color' | 'ndvi' | 'classified' | 'slope' | 'elevation' | 'hillshade' | 'ndbi' | 'mndwi' | 'nbr' | 'sar' | 'change_year' | 'change_magnitude' | 'landsat_true_color' | 'landsat_false_color' | 'landsat_ndvi' | 'climate_temp' | 'climate_precip' | 'climate_soil';
   mapCenter: [number, number];
@@ -240,15 +237,17 @@ interface MapComponentProps {
   searchLocation?: SearchLocation | null;
   onSetAOIAtPoint?: (lat: number, lng: number) => void;
   confidenceVisible?: boolean;
-  confidenceThreshold?: number;
+  /** Earth Engine tiles of the classifier's per-pixel confidence */
+  confidenceUrl?: string;
   measurementMode?: boolean;
   noteMode?: boolean;
   notes?: MapNote[];
   onNoteAdd?: (lat: number, lng: number) => void;
   swipeActive?: boolean;
   onSwipeActiveChange?: (active: boolean) => void;
-  smartSelectMode?: boolean;
-  onSmartSelectClick?: (lat: number, lng: number) => void;
+  correctMode?: boolean;
+  corrections?: Correction[];
+  onCorrectionAdd?: (c: Correction) => void;
   spectralInspectorMode?: boolean;
   onSpectralInspectorClick?: (lat: number, lng: number) => void;
   inspectedSpectralCoord?: { lat: number; lng: number } | null;
@@ -279,15 +278,18 @@ interface SearchLocation {
   lng: number;
 }
 
-const CONFIDENCE_ROWS = 5;
-const CONFIDENCE_COLS = 6;
-
-const getConfidenceScore = (row: number, col: number) => (
-  58 + Math.round(Math.abs(Math.sin((row + 1.7) * (col + 2.3))) * 38)
-);
-
 // ───────────────────────────────── Draw Control ─────────────────────────────────
 // ───────────────────────────────── Unified Draw & Boundary Control ─────────────────────────────────
+// Survey yellow, outline only: readable over imagery and never confused with a land cover class
+const AOI_STYLE: L.PathOptions = {
+  color: '#FFD400',
+  weight: 2.5,
+  fillColor: '#FFD400',
+  fillOpacity: 0.03,
+  pane: 'overlayPane',
+  className: 'aoi-outline',
+};
+
 function DrawControl({
   coords,
   onAOIDrawn,
@@ -327,11 +329,7 @@ function DrawControl({
 
       // Create single persistent boundary polygon
       const poly = L.polygon(latLngs, {
-        color: '#D9622B',
-        fillColor: '#D9622B',
-        fillOpacity: 0.16,
-        weight: 2.5,
-        pane: 'overlayPane',
+        ...AOI_STYLE,
       });
       poly.addTo(map);
       drawnLayerRef.current = poly;
@@ -363,11 +361,7 @@ function DrawControl({
 
     // Set styling for drawn polygons and bounding boxes
     map.pm.setPathOptions({
-      color: '#D9622B',
-      fillColor: '#D9622B',
-      fillOpacity: 0.16,
-      weight: 2.5,
-      pane: 'overlayPane',
+      ...AOI_STYLE,
     });
 
     const updateDrawnCoords = (layer: any) => {
@@ -395,10 +389,6 @@ function DrawControl({
       drawnLayerRef.current = layer;
 
       updateDrawnCoords(layer);
-
-      if (layer.getBounds) {
-        map.fitBounds(layer.getBounds());
-      }
     });
 
     map.on('pm:remove', (e: any) => {
@@ -528,34 +518,91 @@ function DrawControl({
 }
 
 // ─────────────────────────── Map Controller (zoom/pan) ──────────────────────────
-function MapController({ center, zoom }: { center: [number, number]; zoom: number }) {
+// Keeps the study area centred in whatever part of the map is visible: when the area changes, when a
+// panel opens or closes, and when an analysis finishes. Once the user moves the map themselves we
+// leave it alone until the next new area or an explicit "centre" request.
+function MapController({ center, zoom, coords }: { center: [number, number]; zoom: number; coords: number[][] }) {
   const map = useMap();
+  const coordsRef = useRef(coords);
+  const userMoved = useRef(false);
+  const lastCoordsKey = useRef('');
+  const lastView = useRef({ center, zoom });
+  const mountedAt = useRef(0);
+  useEffect(() => { mountedAt.current = performance.now(); }, []);
 
-  useEffect(() => {
-    map.setView(center, zoom);
-  }, [map, center, zoom]);
-
-  // Automatically reflow and invalidate Leaflet map size whenever panel toggles or container resizes
-  useEffect(() => {
-    const container = map.getContainer();
-    if (!container) return;
-
-    const resizeObserver = new ResizeObserver(() => {
-      map.invalidateSize();
-    });
-    resizeObserver.observe(container);
-
-    // Also trigger immediate invalidateSize on mount/update
-    map.invalidateSize();
-
-    return () => {
-      resizeObserver.disconnect();
-    };
+  const fitArea = useCallback((animate: boolean) => {
+    const pts = coordsRef.current;
+    if (pts.length < 3) return false;
+    const size = map.getSize();
+    if (size.x < 40 || size.y < 40) return false;
+    // Same padding on opposite sides, so the area sits in the true centre and clears the toolbars
+    const padX = Math.min(72, size.x * 0.1);
+    const padY = Math.min(84, size.y * 0.15);
+    const bounds = L.latLngBounds(pts.map(c => [c[1], c[0]] as [number, number]));
+    map.fitBounds(bounds, { padding: [padX, padY], maxZoom: 17, animate });
+    userMoved.current = false;
+    return true;
   }, [map]);
 
   useEffect(() => {
-    const handleZoomIn = () => map.zoomIn();
-    const handleZoomOut = () => map.zoomOut();
+    coordsRef.current = coords;
+    const key = coords.length > 2 ? JSON.stringify(coords) : '';
+    const areaChanged = key !== lastCoordsKey.current;
+    lastCoordsKey.current = key;
+
+    if (areaChanged && key) {
+      const pm = map.pm;
+      const editing = pm.globalEditModeEnabled() || pm.globalDragModeEnabled() || pm.globalRotateModeEnabled();
+      const bounds = L.latLngBounds(coords.map(c => [c[1], c[0]] as [number, number]));
+      // While a corner is being adjusted the map stays still unless the area has left the view
+      if (!editing || !map.getBounds().contains(bounds)) {
+        // An area restored on opening the page is simply there; later ones are flown to
+        fitArea(performance.now() - mountedAt.current > 2000);
+      }
+      lastView.current = { center, zoom };
+      return;
+    }
+    const previous = lastView.current;
+    lastView.current = { center, zoom };
+    if (areaChanged || (previous.center === center && previous.zoom === zoom)) return;
+    map.setView(center, zoom);
+    userMoved.current = true;
+  }, [map, center, zoom, coords, fitArea]);
+
+  useEffect(() => {
+    const container = map.getContainer();
+    const markMoved = () => { userMoved.current = true; };
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+      if (!userMoved.current) fitArea(false);
+    });
+    resizeObserver.observe(container);
+    map.on('dragstart', markMoved);
+    container.addEventListener('wheel', markMoved, { passive: true });
+    container.addEventListener('dblclick', markMoved);
+
+    return () => {
+      resizeObserver.disconnect();
+      map.off('dragstart', markMoved);
+      container.removeEventListener('wheel', markMoved);
+      container.removeEventListener('dblclick', markMoved);
+    };
+  }, [map, fitArea]);
+
+  useEffect(() => {
+    // detail.force: the user asked for it. Otherwise only when they have not moved the map.
+    const onFit = (e: Event) => {
+      const force = (e as CustomEvent).detail?.force ?? true;
+      if (force || !userMoved.current) fitArea(true);
+    };
+    window.addEventListener('map-fit-area', onFit);
+    return () => window.removeEventListener('map-fit-area', onFit);
+  }, [fitArea]);
+
+  useEffect(() => {
+    const handleZoomIn = () => { userMoved.current = true; map.zoomIn(); };
+    const handleZoomOut = () => { userMoved.current = true; map.zoomOut(); };
 
     window.addEventListener('map-zoom-in', handleZoomIn);
     window.addEventListener('map-zoom-out', handleZoomOut);
@@ -729,21 +776,21 @@ function ScaleBar() {
       const tickLines = ticks
         .map((t) => {
           const x = Math.round(startX + t.ratio * widthPx);
-          return `<line x1="${x}" y1="${baselineY}" x2="${x}" y2="${tickTop}" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="butt" />`;
+          return `<line x1="${x}" y1="${baselineY}" x2="${x}" y2="${tickTop}" stroke="#16201B" stroke-width="1.6" stroke-linecap="butt" />`;
         })
         .join('');
 
       const tickLabels = ticks
         .map((t) => {
           const x = Math.round(startX + t.ratio * widthPx);
-          return `<text x="${x}" y="${tickTop - 3}" text-anchor="middle" fill="#FFFFFF" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5px" font-weight="600" letter-spacing="-0.01em">${t.label}</text>`;
+          return `<text x="${x}" y="${tickTop - 3}" text-anchor="middle" fill="#16201B" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5px" font-weight="600" letter-spacing="-0.01em">${t.label}</text>`;
         })
         .join('');
 
       container.innerHTML = `
-        <div style="pointer-events:none;user-select:none;margin-right:12px;margin-bottom:8px;">
-          <svg width="${svgWidth}" height="${svgHeight}" style="overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.85)) drop-shadow(0 0 1px rgba(0,0,0,0.95));">
-            <line x1="${startX}" y1="${baselineY}" x2="${endX}" y2="${baselineY}" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="butt" />
+        <div style="pointer-events:none;user-select:none;background:rgba(250,249,245,0.94);border:1px solid #D9DDD8;border-radius:4px;padding:2px 0;">
+          <svg width="${svgWidth}" height="${svgHeight}" style="display:block;">
+            <line x1="${startX}" y1="${baselineY}" x2="${endX}" y2="${baselineY}" stroke="#16201B" stroke-width="1.6" stroke-linecap="butt" />
             ${tickLines}
             ${tickLabels}
           </svg>
@@ -766,471 +813,72 @@ function ScaleBar() {
   return null;
 }
 
-// ────────────────────────────── Minimap ─────────────────────────────────────────
-// A small overview map in the bottom-right corner showing wider context
-function Minimap() {
-  const map = useMap();
-  const minimapRef = useRef<L.Map | null>(null);
-  const rectRef = useRef<L.Rectangle | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const controlRef = useRef<L.Control | null>(null);
-
-  useEffect(() => {
-    let rafId: number;
-    let isCancelled = false;
-    let syncMinimapListener: (() => void) | null = null;
-
-    const MinimapControl = L.Control.extend({
-      options: { position: 'bottomright' as L.ControlPosition },
-      onAdd() {
-        const wrapper = L.DomUtil.create('div', 'leaflet-minimap-wrapper max-md:hidden');
-        wrapper.style.cssText = `
-          width: 132px;
-          height: 96px;
-          border: 1px solid #D8D5CA;
-          border-radius: 6px;
-          overflow: hidden;
-          background: #F4F1E8;
-          box-shadow: 0 2px 8px rgba(31,35,30,0.18);
-          cursor: default;
-        `;
-
-        const inner = L.DomUtil.create('div', '', wrapper);
-        inner.style.cssText = 'width:100%;height:100%;';
-        containerRef.current = inner;
-
-        // Stop interactions from propagating to the main map
-        L.DomEvent.disableClickPropagation(wrapper);
-        L.DomEvent.disableScrollPropagation(wrapper);
-
-        return wrapper;
-      },
-    });
-
-    const control = new MinimapControl();
-    controlRef.current = control;
-    map.addControl(control);
-
-    // Initialize minimap after container is in DOM
-    rafId = requestAnimationFrame(() => {
-      if (isCancelled || !containerRef.current) return;
-      
-      // Avoid initializing L.map twice if it already has a leaflet ID (Strict Mode double mount check)
-      if ((containerRef.current as any)._leaflet_id) return;
-
-      const center = map.getCenter();
-      const minimap = L.map(containerRef.current, {
-        zoomControl: false,
-        attributionControl: false,
-        dragging: false,
-        scrollWheelZoom: false,
-        doubleClickZoom: false,
-        touchZoom: false,
-        boxZoom: false,
-        keyboard: false,
-        zoomSnap: 0.5,
-      }).setView(center, Math.max(map.getZoom() - 5, 1));
-
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 16,
-      }).addTo(minimap);
-
-      minimapRef.current = minimap;
-      // The control's container may have no layout size at creation time; recompute once it does.
-      requestAnimationFrame(() => minimap.invalidateSize());
-      setTimeout(() => {
-        if (minimapRef.current === minimap) {
-          minimap.invalidateSize();
-          minimap.setView(map.getCenter(), Math.max(map.getZoom() - 5, 1), { animate: false });
-        }
-      }, 400);
-
-      // Draw viewport rectangle
-      const bounds = map.getBounds();
-      rectRef.current = L.rectangle(bounds, {
-        color: '#D9622B',
-        weight: 2,
-        fillColor: '#D9622B',
-        fillOpacity: 0.15,
-        interactive: false,
-      }).addTo(minimap);
-
-      // Sync minimap when main map moves
-      const syncMinimap = () => {
-        if (!minimapRef.current || !rectRef.current) return;
-        const b = map.getBounds();
-        const z = Math.max(map.getZoom() - 5, 1);
-        minimapRef.current.setView(map.getCenter(), z, { animate: false });
-        rectRef.current.setBounds(b);
-      };
-
-      syncMinimapListener = syncMinimap;
-      map.on('moveend zoomend', syncMinimap);
-    });
-
-    return () => {
-      isCancelled = true;
-      cancelAnimationFrame(rafId);
-      
-      if (syncMinimapListener) {
-        map.off('moveend zoomend', syncMinimapListener);
-      }
-
-      if (rectRef.current && minimapRef.current) {
-        rectRef.current.remove();
-        rectRef.current = null;
-      }
-
-      if (minimapRef.current) {
-        minimapRef.current.remove();
-        minimapRef.current = null;
-      }
-
-      if (controlRef.current) {
-        map.removeControl(controlRef.current);
-        controlRef.current = null;
-      }
-    };
-  }, [map]);
-
-  return null;
-}
-
 // ───────────────────────────── Swipe Comparison ─────────────────────────────────
 // Side-by-side swipe slider to compare two tile layers by clipping left/right
-function SwipeControl({
-  leftUrl,
-  rightUrl,
-  leftLabel,
-  rightLabel,
-  opacity,
-  isAutoWiping = false,
-  onToggleAutoWipe,
-}: {
+function SwipeControl({ leftUrl, rightUrl, leftLabel, rightLabel, opacity }: {
   leftUrl: string;
   rightUrl: string;
   leftLabel: string;
   rightLabel: string;
   opacity: number;
-  isAutoWiping?: boolean;
-  onToggleAutoWipe?: () => void;
 }) {
   const map = useMap();
-  const leftLayerRef = useRef<L.TileLayer | null>(null);
-  const rightLayerRef = useRef<L.TileLayer | null>(null);
-  const sliderPosRef = useRef(50);
-  const [sliderPos, setSliderPos] = useState(50);
-  const draggingRef = useRef(false);
+  const layers = useRef<L.TileLayer[]>([]);
+  const [pos, setPos] = useState(50);
+  const posRef = useRef(pos);
 
-  // Clip function: apply modern CSS clip-path to each layer's container
   const applyClip = useCallback(() => {
-    const pos = sliderPosRef.current;
-    const size = map.getSize();
-    const clipX = Math.round(size.x * (pos / 100));
-
-    if (leftLayerRef.current) {
-      const container = (leftLayerRef.current as any)._container as HTMLElement;
-      if (container) {
-        container.style.clipPath = `polygon(0 0, ${clipX}px 0, ${clipX}px ${size.y}px, 0 ${size.y}px)`;
-        container.style.clip = `rect(0px, ${clipX}px, ${size.y}px, 0px)`;
-      }
-    }
-    if (rightLayerRef.current) {
-      const container = (rightLayerRef.current as any)._container as HTMLElement;
-      if (container) {
-        container.style.clipPath = `polygon(${clipX}px 0, ${size.x}px 0, ${size.x}px ${size.y}px, ${clipX}px ${size.y}px)`;
-        container.style.clip = `rect(0px, ${size.x}px, ${size.y}px, ${clipX}px)`;
-      }
-    }
+    // Tile containers move with the map pane, so the divider has to be converted to layer coordinates
+    const nw = map.containerPointToLayerPoint([0, 0]);
+    const se = map.containerPointToLayerPoint(map.getSize());
+    const x = nw.x + (se.x - nw.x) * (posRef.current / 100);
+    const box = (x0: number, x1: number) => `polygon(${x0}px ${nw.y}px, ${x1}px ${nw.y}px, ${x1}px ${se.y}px, ${x0}px ${se.y}px)`;
+    const [left, right] = layers.current.map((l) => l.getContainer());
+    if (left) left.style.clipPath = box(nw.x, x);
+    if (right) right.style.clipPath = box(x, se.x);
   }, [map]);
 
   useEffect(() => {
-    // Create left and right tile layers
-    leftLayerRef.current = L.tileLayer(leftUrl, { opacity, zIndex: 400 }).addTo(map);
-    rightLayerRef.current = L.tileLayer(rightUrl, { opacity, zIndex: 400 }).addTo(map);
-
+    layers.current = [leftUrl, rightUrl].map((url) => L.tileLayer(url, { opacity, zIndex: 400 }).addTo(map));
     applyClip();
     map.on('move zoom resize', applyClip);
-
     return () => {
       map.off('move zoom resize', applyClip);
-      if (leftLayerRef.current) map.removeLayer(leftLayerRef.current);
-      if (rightLayerRef.current) map.removeLayer(rightLayerRef.current);
+      layers.current.forEach((l) => l.remove());
     };
   }, [map, leftUrl, rightUrl, opacity, applyClip]);
 
-  // Re-apply clip on slider change
-  useEffect(() => {
-    applyClip();
-  }, [sliderPos, applyClip]);
+  useEffect(() => { posRef.current = pos; applyClip(); }, [pos, applyClip]);
 
-  // Auto-Wipe animation loop (oscillating between 15% and 85%)
-  const autoWipeRef = useRef<number | null>(null);
-  const wipeDirectionRef = useRef<1 | -1>(1);
-
-  useEffect(() => {
-    if (!isAutoWiping) {
-      if (autoWipeRef.current) {
-        cancelAnimationFrame(autoWipeRef.current);
-        autoWipeRef.current = null;
-      }
-      return;
-    }
-
-    let lastTime = performance.now();
-    const step = (time: number) => {
-      const dt = (time - lastTime) / 1000;
-      lastTime = time;
-
-      const speed = 22; // % per second
-      let nextPos = sliderPosRef.current + wipeDirectionRef.current * speed * dt;
-
-      if (nextPos >= 85) {
-        nextPos = 85;
-        wipeDirectionRef.current = -1;
-      } else if (nextPos <= 15) {
-        nextPos = 15;
-        wipeDirectionRef.current = 1;
-      }
-
-      sliderPosRef.current = nextPos;
-      setSliderPos(nextPos);
-      applyClip();
-
-      autoWipeRef.current = requestAnimationFrame(step);
-    };
-
-    autoWipeRef.current = requestAnimationFrame(step);
-
-    return () => {
-      if (autoWipeRef.current) {
-        cancelAnimationFrame(autoWipeRef.current);
-        autoWipeRef.current = null;
-      }
-    };
-  }, [isAutoWiping, applyClip]);
-
-  // Mouse/touch drag handlers for the slider
-  const handleSliderMove = useCallback((clientX: number) => {
-    const mapContainer = map.getContainer();
-    const rect = mapContainer.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const pct = Math.max(5, Math.min(95, (x / rect.width) * 100));
-    sliderPosRef.current = pct;
-    setSliderPos(pct);
-  }, [map]);
-
-  useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => {
-      if (draggingRef.current) {
-        e.preventDefault();
-        handleSliderMove(e.clientX);
-      }
-    };
-    const onMouseUp = () => {
-      if (draggingRef.current) {
-        draggingRef.current = false;
-        map.dragging.enable();
-      }
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (draggingRef.current && e.touches.length === 1) {
-        e.preventDefault();
-        handleSliderMove(e.touches[0].clientX);
-      }
-    };
-    const onTouchEnd = () => {
-      if (draggingRef.current) {
-        draggingRef.current = false;
-        map.dragging.enable();
-      }
-    };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-    document.addEventListener('touchmove', onTouchMove, { passive: false });
-    document.addEventListener('touchend', onTouchEnd);
-
-    return () => {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      document.removeEventListener('touchmove', onTouchMove);
-      document.removeEventListener('touchend', onTouchEnd);
-    };
-  }, [map, handleSliderMove]);
-
-  const startDrag = useCallback((e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (onToggleAutoWipe && isAutoWiping) {
-      onToggleAutoWipe();
-    }
-    draggingRef.current = true;
-    map.dragging.disable();
-  }, [map, onToggleAutoWipe, isAutoWiping]);
+  const move = (pct: number) => setPos(Math.max(5, Math.min(95, pct)));
 
   return (
     <>
-      {/* Slider line with vibrant gradient glow */}
       <div
-        className="absolute top-0 bottom-0 z-[1001] pointer-events-none"
-        style={{ left: `${sliderPos}%` }}
-      >
-        <div className="w-[2px] -ml-[1px] h-full bg-[#D9622B] shadow-[0_0_8px_rgba(201,107,60,0.4)]" />
-      </div>
-
-      {/* Floating Ratio Badge attached to slider position */}
-      <div
-        className="absolute top-4 z-[1002] -translate-x-1/2 select-none pointer-events-none"
-        style={{ left: `${sliderPos}%` }}
-      >
-        <div className="flex items-center gap-1.5 bg-[#FAF9F5]/95 backdrop-blur-md px-2.5 py-1 rounded border border-[#D8D5CA] shadow-md text-[10px] font-bold tracking-wider mono text-[#1A1D23]">
-          <span className="text-[#D9622B]">{Math.round(sliderPos)}%</span>
-          <span className="text-[#BCB8AA]">|</span>
-          <span className="text-[#416B73]">{Math.round(100 - sliderPos)}%</span>
-        </div>
-      </div>
-
-      {/* Slider drag handle */}
-      <div
-        className="absolute top-1/2 z-[1002] -translate-y-1/2 cursor-ew-resize select-none touch-none group"
-        style={{ left: `${sliderPos}%`, transform: 'translate(-50%, -50%)' }}
-        onMouseDown={startDrag}
-        onTouchStart={startDrag}
-      >
-        <div className="relative w-9 h-9 rounded-full bg-[#FAF9F5] border-2 border-[#D9622B] backdrop-blur-md flex items-center justify-center shadow-md group-hover:scale-105 group-hover:border-[#A84A32] transition-all cursor-grab active:cursor-grabbing">
-          {/* Dual lateral arrows */}
-          <div className="flex items-center justify-between w-5 text-[#1A1D23] group-hover:text-[#D9622B] transition-colors">
-            <svg width="8" height="10" viewBox="0 0 10 12" fill="currentColor">
-              <path d="M9 1L2 6L9 11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
-            </svg>
-            <div className="w-0.5 h-3 bg-[#D8D5CA]" />
-            <svg width="8" height="10" viewBox="0 0 10 12" fill="currentColor">
-              <path d="M1 1L8 6L1 11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      {/* Left side pinned label */}
-      <div className="absolute top-3 left-3 z-[1001] px-2.5 py-1 bg-[#FAF9F5]/95 backdrop-blur-md border border-[#D8D5CA] rounded text-xs font-semibold text-[#1A1D23] shadow-sm flex items-center gap-1.5 pointer-events-none">
-        <span className="w-2 h-2 rounded-full bg-[#D9622B]" />
-        <span>◀ {leftLabel}</span>
-      </div>
-
-      {/* Right side pinned label */}
-      <div className="absolute top-3 right-3 z-[1001] px-2.5 py-1 bg-[#FAF9F5]/95 backdrop-blur-md border border-[#D8D5CA] rounded text-xs font-semibold text-[#1A1D23] shadow-sm flex items-center gap-1.5 pointer-events-none">
-        <span>{rightLabel} ▶</span>
-        <span className="w-2 h-2 rounded-full bg-[#416B73]" />
-      </div>
+        className="swipe-divider"
+        style={{ left: `${pos}%` }}
+        role="slider"
+        tabIndex={0}
+        aria-label={`Divider between ${leftLabel} and ${rightLabel}`}
+        aria-valuemin={5}
+        aria-valuemax={95}
+        aria-valuenow={Math.round(pos)}
+        onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); map.dragging.disable(); }}
+        onPointerMove={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          const r = map.getContainer().getBoundingClientRect();
+          move(((e.clientX - r.left) / r.width) * 100);
+        }}
+        onLostPointerCapture={() => map.dragging.enable()}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); move(pos - 2); }
+          if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); move(pos + 2); }
+        }}
+      />
+      <span className="swipe-label" style={{ right: `calc(${100 - pos}% + 14px)` }}>{leftLabel}</span>
+      <span className="swipe-label" style={{ left: `calc(${pos}% + 14px)` }}>{rightLabel}</span>
     </>
   );
-}
-
-// ═══════════════════════════════ MAIN COMPONENT ═════════════════════════════════
-
-// ═══════════════════════════════ MAIN COMPONENT ═════════════════════════════════
-
-function ConfidenceOverlay({
-  coords,
-  visible,
-  threshold,
-}: {
-  coords: number[][];
-  visible: boolean;
-  threshold: number;
-}) {
-  const map = useMap();
-  const groupRef = useRef<L.LayerGroup | null>(null);
-  const controlRef = useRef<L.Control | null>(null);
-
-  useEffect(() => {
-    if (groupRef.current) {
-      map.removeLayer(groupRef.current);
-      groupRef.current = null;
-    }
-    if (controlRef.current) {
-      map.removeControl(controlRef.current);
-      controlRef.current = null;
-    }
-
-    if (!visible) return;
-
-    const group = L.layerGroup();
-    const bounds = coords.length > 2
-      ? L.latLngBounds(coords.map(c => [c[1], c[0]] as [number, number]))
-      : map.getBounds();
-    const south = bounds.getSouth();
-    const north = bounds.getNorth();
-    const west = bounds.getWest();
-    const east = bounds.getEast();
-    let reviewCells = 0;
-    let criticalCells = 0;
-    let scoreTotal = 0;
-
-    for (let row = 0; row < CONFIDENCE_ROWS; row++) {
-      for (let col = 0; col < CONFIDENCE_COLS; col++) {
-        const score = getConfidenceScore(row, col);
-        scoreTotal += score;
-        if (score >= threshold) continue;
-
-        reviewCells += 1;
-        const cellSouth = south + ((north - south) / CONFIDENCE_ROWS) * row;
-        const cellNorth = south + ((north - south) / CONFIDENCE_ROWS) * (row + 1);
-        const cellWest = west + ((east - west) / CONFIDENCE_COLS) * col;
-        const cellEast = west + ((east - west) / CONFIDENCE_COLS) * (col + 1);
-        const severity = Math.max(0, threshold - score);
-        const color = severity > 16 ? '#d95b45' : '#f0a442';
-        if (severity > 16) criticalCells += 1;
-
-        L.rectangle([[cellSouth, cellWest], [cellNorth, cellEast]], {
-          color,
-          weight: 1,
-          fillColor: color,
-          fillOpacity: 0.12 + Math.min(severity / 100, 0.16),
-          interactive: true,
-          pane: 'overlayPane',
-        })
-          .bindTooltip(`Confidence ${score}% - ${severity > 16 ? 'critical review' : 'review'}`, {
-            direction: 'center',
-            opacity: 0.92,
-            className: 'geo-confidence-tooltip',
-          })
-          .addTo(group);
-      }
-    }
-
-    group.addTo(map);
-    groupRef.current = group;
-
-    const ConfidenceControl = L.Control.extend({
-      options: { position: 'bottomleft' as L.ControlPosition },
-      onAdd() {
-        const div = L.DomUtil.create('div', 'geo-confidence-control');
-        const averageScore = Math.round(scoreTotal / (CONFIDENCE_ROWS * CONFIDENCE_COLS));
-        div.innerHTML = `
-          <small>Confidence Review</small>
-          <strong>${reviewCells}/${CONFIDENCE_ROWS * CONFIDENCE_COLS} cells below ${threshold}%</strong>
-          <span>Avg ${averageScore}% &middot; Critical ${criticalCells}</span>
-          <div><i class="amber"></i> Review <i class="red"></i> Critical</div>
-        `;
-        L.DomEvent.disableClickPropagation(div);
-        return div;
-      },
-    });
-    const control = new ConfidenceControl();
-    control.addTo(map);
-    controlRef.current = control;
-
-    return () => {
-      map.removeLayer(group);
-      if (groupRef.current === group) groupRef.current = null;
-      map.removeControl(control);
-      if (controlRef.current === control) controlRef.current = null;
-    };
-  }, [coords, map, threshold, visible]);
-
-  return null;
 }
 
 function NotesLayer({
@@ -1490,8 +1138,8 @@ function MeasurementTool({ enabled }: { enabled: boolean }) {
 
       L.circleMarker(point, {
         radius: 6,
-        color: '#FAF9F5',
-        fillColor: '#D9622B',
+        color: '#FFFFFF',
+        fillColor: '#1E5A43',
         fillOpacity: 1,
         weight: 2,
       })
@@ -1545,9 +1193,9 @@ function MeasurementTool({ enabled }: { enabled: boolean }) {
 
         let subtextHtml = 'Click map point to begin';
         if (isFinished && points.length > 1) {
-          subtextHtml = `<span style="color: #6F8060; font-weight: 600;">✓ Measurement locked (${points.length - 1} segment${points.length === 2 ? '' : 's'})</span>`;
+          subtextHtml = `<span style="color: #4C6B59; font-weight: 600;">Measurement finished (${points.length - 1} segment${points.length === 2 ? '' : 's'})</span>`;
         } else if (points.length > 1 && liveDistanceMeters !== null && !isFinished) {
-          subtextHtml = `Line: <b>${confirmedDistStr}</b> &bull; +${formatMeasureDistance(liveDelta)} to cursor <span style="color:#D9622B; font-weight: 600;">(${formatMeasureDistance(liveDistanceMeters)})</span>`;
+          subtextHtml = `Line: <b>${confirmedDistStr}</b> &bull; +${formatMeasureDistance(liveDelta)} to cursor <span style="color:#1E5A43; font-weight: 600;">(${formatMeasureDistance(liveDistanceMeters)})</span>`;
         } else if (points.length > 1) {
           subtextHtml = `${points.length - 1} segment${points.length === 2 ? '' : 's'} connected`;
         } else if (points.length === 1) {
@@ -1556,7 +1204,7 @@ function MeasurementTool({ enabled }: { enabled: boolean }) {
 
         div.innerHTML = `
           <div class="geo-measure-header">
-            <small>${isFinished ? 'Measured Path' : 'Live Measurement'}</small>
+            <small>${isFinished ? 'Distance' : 'Measuring'}</small>
             <span class="geo-measure-badge">${points.length} pt${points.length === 1 ? '' : 's'}</span>
           </div>
           <strong class="geo-measure-value">${headlineValue}</strong>
@@ -1835,10 +1483,10 @@ function ElevationTransectTool({
         L.DomEvent.disableClickPropagation(div);
         const distKm = (distanceMeters / 1000).toFixed(2);
         div.style.backgroundColor = 'rgba(250, 249, 245, 0.96)';
-        div.style.border = '1px solid #D8D5CA';
+        div.style.border = '1px solid #D9DDD8';
         div.style.padding = '8px 12px';
         div.style.borderRadius = '4px';
-        div.style.color = '#1A1D23';
+        div.style.color = '#16201B';
         div.style.fontSize = '11px';
         div.style.fontFamily = 'monospace';
         div.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)';
@@ -1853,37 +1501,37 @@ function ElevationTransectTool({
         let routeHtml = '';
         if (startLoc && endLoc) {
           routeHtml = `
-            <div style="background:#F4F1E8;border:1px solid #D8D5CA;border-radius:4px;padding:4px 6px;margin-top:2px;">
-              <div style="color:#69706A;font-size:9.5px;text-transform:uppercase;">Elevation Transect Route</div>
+            <div style="background:#F4F5F3;border:1px solid #D9DDD8;border-radius:4px;padding:4px 6px;margin-top:2px;">
+              <div style="color:#5E6963;font-size:9.5px;text-transform:uppercase;">Elevation Transect Route</div>
               <div style="font-weight:600;display:flex;align-items:center;gap:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px;">
-                <span style="color:#6F8060;">${startLoc}</span>
-                <span style="color:#69706A;">→</span>
-                <span style="color:#D9622B;">${endLoc}</span>
+                <span style="color:#4C6B59;">${startLoc}</span>
+                <span style="color:#5E6963;">→</span>
+                <span style="color:#1E5A43;">${endLoc}</span>
               </div>
             </div>
           `;
         } else if (startLoc) {
           routeHtml = `
-            <div style="background:#F4F1E8;border:1px solid #D8D5CA;border-radius:4px;padding:4px 6px;margin-top:2px;">
-              <div style="color:#69706A;font-size:9.5px;text-transform:uppercase;">Starting Point (A)</div>
-              <div style="font-weight:600;color:#6F8060;margin-top:1px;">${startLoc}</div>
+            <div style="background:#F4F5F3;border:1px solid #D9DDD8;border-radius:4px;padding:4px 6px;margin-top:2px;">
+              <div style="color:#5E6963;font-size:9.5px;text-transform:uppercase;">Starting Point (A)</div>
+              <div style="font-weight:600;color:#4C6B59;margin-top:1px;">${startLoc}</div>
             </div>
           `;
         }
 
         div.innerHTML = `
-          <div style="font-weight: 700; color: #1A1D23; display: flex; align-items: center; gap: 6px;">
-            <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#D9622B;"></span>
+          <div style="font-weight: 700; color: #16201B; display: flex; align-items: center; gap: 6px;">
+            <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#1E5A43;"></span>
             Elevation Transect Line
           </div>
           ${routeHtml}
-          <div style="color: #69706A;">
-            ${points.length < 2 ? 'Click on map to place transect points (min 2 points)' : `${points.length} points &middot; <strong style="color:#1A1D23">${distKm} km</strong>`}
+          <div style="color: #5E6963;">
+            ${points.length < 2 ? 'Click on map to place transect points (min 2 points)' : `${points.length} points &middot; <strong style="color:#16201B">${distKm} km</strong>`}
           </div>
           <div style="display: flex; gap: 6px; margin-top: 4px;">
-            ${points.length >= 2 ? `<button id="btn-calc-profile" type="button" style="flex:1;background:#D9622B;color:#ffffff;border:1px solid #A84A32;padding:5px 8px;border-radius:4px;cursor:pointer;font-weight:600;font-size:10.5px;">Get Profile</button>` : ''}
-            ${points.length > 0 ? `<button id="btn-undo-point" type="button" style="background:#F4F1E8;color:#1A1D23;border:1px solid #D8D5CA;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:10.5px;">Undo</button>` : ''}
-            ${points.length > 0 ? `<button id="btn-clear-transect" type="button" style="background:#F4F1E8;color:#A84A32;border:1px solid #D8D5CA;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:10.5px;">Clear</button>` : ''}
+            ${points.length >= 2 ? `<button id="btn-calc-profile" type="button" style="flex:1;background:#1E5A43;color:#ffffff;border:1px solid #174A37;padding:5px 8px;border-radius:4px;cursor:pointer;font-weight:600;font-size:10.5px;">Get Profile</button>` : ''}
+            ${points.length > 0 ? `<button id="btn-undo-point" type="button" style="background:#F4F5F3;color:#16201B;border:1px solid #D9DDD8;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:10.5px;">Undo</button>` : ''}
+            ${points.length > 0 ? `<button id="btn-clear-transect" type="button" style="background:#F4F5F3;color:#174A37;border:1px solid #D9DDD8;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:10.5px;">Clear</button>` : ''}
           </div>
         `;
 
@@ -1961,22 +1609,21 @@ function ElevationProfilePanel({
   };
 
   return (
-    <DraggableContainer centerHorizontally defaultPosition={{ x: 0, y: 16, bottom: true }} zIndex={1005}>
-      <div className="w-[94vw] max-w-4xl bg-[#FAF9F5]/98 backdrop-blur-md border border-[#D8D5CA] rounded shadow-2xl p-4 text-[#1A1D23] space-y-3 cursor-grab active:cursor-grabbing">
+    <DraggableContainer centerHorizontally defaultPosition={{ x: 0, y: 'var(--map-bottom)', bottom: true }} zIndex={1007}>
+      <div className="w-[94vw] max-w-4xl bg-[#FFFFFF]/98 border border-[#D9DDD8] rounded shadow-lg p-4 text-[#16201B] space-y-3 cursor-grab active:cursor-grabbing">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#D8D5CA] pb-2">
+        <div className="flex items-center justify-between border-b border-[#D9DDD8] pb-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="w-2 h-2 rounded-full bg-[#D9622B]"></span>
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#1A1D23]">
-              Topographic Elevation Profile
+            <span className="text-xs font-semibold text-[#16201B]">
+              Elevation profile
             </span>
             {routeTitle ? (
-              <span className="text-xs font-medium text-[#D9622B] bg-[#D9622B]/10 px-2 py-0.5 rounded border border-[#D9622B]/30 font-mono">
+              <span className="text-xs font-medium text-[#1E5A43] bg-[#1E5A43]/10 px-2 py-0.5 rounded border border-[#1E5A43]/30 font-mono">
                 {routeTitle}
               </span>
             ) : null}
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F1E8] text-[#454B46] border border-[#D8D5CA] font-mono">
-              Copernicus 30m Global DEM
+            <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#F4F5F3] text-[#3D4741] border border-[#D9DDD8] font-mono">
+              Copernicus 30 m elevation
             </span>
           </div>
 
@@ -1984,7 +1631,7 @@ function ElevationProfilePanel({
             <button
               type="button"
               onClick={handleExportCSV}
-              className="text-xs px-2.5 py-1 bg-[#F4F1E8] hover:bg-[#E9E6DC] border border-[#D8D5CA] rounded text-[#1A1D23] font-medium cursor-pointer flex items-center gap-1 transition"
+              className="text-xs px-2.5 py-1 bg-[#F4F5F3] hover:bg-[#E9ECE8] border border-[#D9DDD8] rounded text-[#16201B] font-medium cursor-pointer flex items-center gap-1 transition"
               title="Download CSV of elevation profile"
             >
               Export CSV
@@ -1992,66 +1639,64 @@ function ElevationProfilePanel({
             <button
               type="button"
               onClick={onClose}
-              className="text-[#69706A] hover:text-[#1A1D23] p-1 rounded transition cursor-pointer text-sm font-bold"
+              className="text-[#5E6963] hover:text-[#16201B] p-1 rounded transition cursor-pointer text-sm font-bold"
               title="Close profile"
             >
-              ✕
+              ×
             </button>
           </div>
         </div>
 
         {/* Route Details Bar */}
         {(startLoc || endLoc || summary.start_point) && (
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#6F8060] shrink-0"></span>
-              <span className="text-[#69706A] text-xs font-medium">Point A (Start):</span>
-              <span className="text-[#1A1D23] font-medium font-mono">
+              <span className="text-[#5E6963] text-xs font-medium">Point A (Start):</span>
+              <span className="text-[#16201B] font-medium font-mono">
                 {startLoc || (summary.start_point ? `${summary.start_point.lat.toFixed(4)}°, ${summary.start_point.lng.toFixed(4)}°` : 'Start')}
               </span>
             </div>
 
-            <div className="text-[#69706A] font-bold px-2 hidden sm:inline">→</div>
+            <div className="text-[#5E6963] font-bold px-2 hidden sm:inline">→</div>
 
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#D9622B] shrink-0"></span>
-              <span className="text-[#69706A] text-xs font-medium">Point B (End):</span>
-              <span className="text-[#1A1D23] font-medium font-mono">
+              <span className="text-[#5E6963] text-xs font-medium">Point B (End):</span>
+              <span className="text-[#16201B] font-medium font-mono">
                 {endLoc || (summary.end_point ? `${summary.end_point.lat.toFixed(4)}°, ${summary.end_point.lng.toFixed(4)}°` : 'End')}
               </span>
             </div>
 
-            <div className="text-[#69706A] text-xs ml-auto">
-              Distance: <strong className="text-[#1A1D23] font-mono font-semibold">{summary.total_distance_km} km</strong>
+            <div className="text-[#5E6963] text-xs ml-auto">
+              Distance: <strong className="text-[#16201B] font-mono font-semibold">{summary.total_distance_km} km</strong>
             </div>
           </div>
         )}
 
         {/* Summary Badges Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center text-xs">
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-1.5 rounded">
-            <span className="text-[10px] text-[#69706A] uppercase font-medium">Total Distance</span>
-            <div className="font-semibold text-[#1A1D23] font-mono mt-0.5">{summary.total_distance_km} km</div>
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-1.5 rounded">
+            <span className="text-[10.5px] text-[#5E6963] font-medium">Total Distance</span>
+            <div className="font-semibold text-[#16201B] font-mono mt-0.5">{summary.total_distance_km} km</div>
           </div>
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-1.5 rounded">
-            <span className="text-[10px] text-[#69706A] uppercase font-medium">Min Elevation</span>
-            <div className="font-semibold text-[#6F8060] font-mono mt-0.5">{summary.min_elevation_m} m</div>
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-1.5 rounded">
+            <span className="text-[10.5px] text-[#5E6963] font-medium">Min Elevation</span>
+            <div className="font-semibold text-[#4C6B59] font-mono mt-0.5">{summary.min_elevation_m} m</div>
           </div>
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-1.5 rounded">
-            <span className="text-[10px] text-[#69706A] uppercase font-medium">Max Elevation</span>
-            <div className="font-semibold text-[#D9622B] font-mono mt-0.5">{summary.max_elevation_m} m</div>
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-1.5 rounded">
+            <span className="text-[10.5px] text-[#5E6963] font-medium">Max Elevation</span>
+            <div className="font-semibold text-[#1E5A43] font-mono mt-0.5">{summary.max_elevation_m} m</div>
           </div>
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-1.5 rounded">
-            <span className="text-[10px] text-[#69706A] uppercase font-medium">Relief (Δ)</span>
-            <div className="font-semibold text-[#1A1D23] font-mono mt-0.5">{summary.elevation_relief_m} m</div>
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-1.5 rounded">
+            <span className="text-[10.5px] text-[#5E6963] font-medium">Relief (Δ)</span>
+            <div className="font-semibold text-[#16201B] font-mono mt-0.5">{summary.elevation_relief_m} m</div>
           </div>
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-1.5 rounded">
-            <span className="text-[10px] text-[#69706A] uppercase font-medium">Gain / Loss</span>
-            <div className="font-semibold text-[#1A1D23] font-mono mt-0.5">+{summary.elevation_gain_m}m / -{summary.elevation_loss_m}m</div>
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-1.5 rounded">
+            <span className="text-[10.5px] text-[#5E6963] font-medium">Gain / Loss</span>
+            <div className="font-semibold text-[#16201B] font-mono mt-0.5">+{summary.elevation_gain_m}m / -{summary.elevation_loss_m}m</div>
           </div>
-          <div className="bg-[#F4F1E8] border border-[#D8D5CA] p-1.5 rounded">
-            <span className="text-[10px] text-[#69706A] uppercase font-medium">Max Grade</span>
-            <div className="font-semibold text-[#1A1D23] font-mono mt-0.5">{summary.max_grade_pct}%</div>
+          <div className="bg-[#F4F5F3] border border-[#D9DDD8] p-1.5 rounded">
+            <span className="text-[10.5px] text-[#5E6963] font-medium">Max Grade</span>
+            <div className="font-semibold text-[#16201B] font-mono mt-0.5">{summary.max_grade_pct}%</div>
           </div>
         </div>
 
@@ -2071,27 +1716,27 @@ function ElevationProfilePanel({
             >
               <defs>
                 <linearGradient id="elevGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#416B73" stopOpacity={0.35} />
-                  <stop offset="95%" stopColor="#416B73" stopOpacity={0.02} />
+                  <stop offset="5%" stopColor="#33606E" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#33606E" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E9E6DC" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E9ECE8" vertical={false} />
               <XAxis
                 dataKey="distance_km"
                 unit=" km"
-                tick={{ fill: '#69706A', fontSize: 10, fontFamily: 'monospace' }}
+                tick={{ fill: '#5E6963', fontSize: 10, fontFamily: 'monospace' }}
               />
               <YAxis
                 unit=" m"
                 domain={['dataMin - 10', 'dataMax + 10']}
-                tick={{ fill: '#69706A', fontSize: 10, fontFamily: 'monospace' }}
+                tick={{ fill: '#5E6963', fontSize: 10, fontFamily: 'monospace' }}
               />
               <RechartsTooltip
                 contentStyle={{
-                  backgroundColor: '#FAF9F5',
-                  border: '1px solid #D8D5CA',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #D9DDD8',
                   borderRadius: 4,
-                  color: '#1A1D23',
+                  color: '#16201B',
                   fontSize: 11,
                   fontFamily: 'monospace',
                   boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
@@ -2102,7 +1747,7 @@ function ElevationProfilePanel({
               <Area
                 type="monotone"
                 dataKey="elevation_m"
-                stroke="#416B73"
+                stroke="#33606E"
                 strokeWidth={2}
                 fillOpacity={1}
                 fill="url(#elevGrad)"
@@ -2117,13 +1762,20 @@ function ElevationProfilePanel({
 
 function SearchLocationMarker({
   location,
+  aoiCoords,
   onSetAOI,
 }: {
   location?: SearchLocation | null;
+  aoiCoords: number[][];
   onSetAOI?: (lat: number, lng: number) => void;
 }) {
   const map = useMap();
   const markerRef = useRef<L.Marker | null>(null);
+  const aoiRef = useRef(aoiCoords);
+
+  useEffect(() => {
+    aoiRef.current = aoiCoords;
+  }, [aoiCoords]);
 
   useEffect(() => {
     if (markerRef.current) {
@@ -2132,6 +1784,11 @@ function SearchLocationMarker({
     }
 
     if (!location || !Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return;
+
+    // Reopening an analysis restores its place too. The area is already drawn there, so
+    // don't zoom past it or offer to create another one on top.
+    const area = aoiRef.current;
+    if (area.length > 2 && L.latLngBounds(area.map(([lng, lat]) => L.latLng(lat, lng))).contains([location.lat, location.lng])) return;
 
     // Smoothly fly to target location with close zoom (15) so user is immediately at the exact place
     const targetZoom = Math.max(map.getZoom(), 15);
@@ -2153,9 +1810,9 @@ function SearchLocationMarker({
             <div class="geo-search-pin-badge">${shortTitle}</div>
             <div class="geo-search-pin-icon-wrap">
               <svg viewBox="0 0 32 42" width="32" height="42" fill="none">
-                <path d="M16 41 C16 41 2 24.5 2 15 C2 7.268 8.268 1 16 1 C23.732 1 30 7.268 30 15 C30 24.5 16 41 16 41 Z" fill="#E45858" stroke="#FFFFFF" stroke-width="2" />
+                <path d="M16 41 C16 41 2 24.5 2 15 C2 7.268 8.268 1 16 1 C23.732 1 30 7.268 30 15 C30 24.5 16 41 16 41 Z" fill="#1E5A43" stroke="#FFFFFF" stroke-width="2" />
                 <circle cx="16" cy="15" r="7.5" fill="#FFFFFF"/>
-                <circle cx="16" cy="15" r="4" fill="#C53030"/>
+                <circle cx="16" cy="15" r="4" fill="#174A37"/>
               </svg>
             </div>
           </div>
@@ -2167,23 +1824,23 @@ function SearchLocationMarker({
     });
 
     const popupNode = document.createElement('div');
-    popupNode.className = 'p-3 space-y-2 text-[#1A1D23]';
+    popupNode.className = 'p-3 space-y-2 text-[#16201B]';
     popupNode.innerHTML = `
-      <div style="display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; color: #D9622B; text-transform: uppercase; letter-spacing: 0.05em;">
+      <div style="display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; color: #1E5A43; text-transform: uppercase; letter-spacing: 0.05em;">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
         <span>Location Target</span>
       </div>
       <div>
-        <div style="font-weight: 600; font-size: 12px; color: #1A1D23; line-height: 1.2;">${location.shortLabel || 'Selected Point'}</div>
-        <div style="font-size: 10px; color: #69706A; margin-top: 2px; max-height: 36px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">${location.label}</div>
+        <div style="font-weight: 600; font-size: 12px; color: #16201B; line-height: 1.2;">${location.shortLabel || 'Selected Point'}</div>
+        <div style="font-size: 10px; color: #5E6963; margin-top: 2px; max-height: 36px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">${location.label}</div>
       </div>
-      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; background: #F4F1E8; padding: 4px 8px; border-radius: 4px; border: 1px solid #D8D5CA; color: #1A1D23;">
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; background: #F4F5F3; padding: 4px 8px; border-radius: 4px; border: 1px solid #D9DDD8; color: #16201B;">
         ${location.lat.toFixed(5)}°, ${location.lng.toFixed(5)}°
       </div>
       ${onSetAOI ? `
-        <button id="geo-btn-create-aoi-popup" style="width: 100%; margin-top: 6px; padding: 6px 10px; background: #D9622B; color: #FAF9F5; font-size: 11px; font-weight: 600; border-radius: 4px; border: 1px solid #A84A32; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background 150ms;">
+        <button id="geo-btn-create-aoi-popup" style="width: 100%; margin-top: 6px; padding: 6px 10px; background: #1E5A43; color: #FFFFFF; font-size: 11px; font-weight: 600; border-radius: 4px; border: 1px solid #174A37; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: background 150ms;">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
-          <span>Create 5km AOI Box</span>
+          <span>Use a 5 km box here</span>
         </button>
       ` : ''}
     `;
@@ -2192,6 +1849,7 @@ function SearchLocationMarker({
       const aoiBtn = popupNode.querySelector('#geo-btn-create-aoi-popup');
       if (aoiBtn) {
         aoiBtn.addEventListener('click', () => {
+          markerRef.current?.closePopup();
           onSetAOI(location.lat, location.lng);
         });
       }
@@ -2205,6 +1863,8 @@ function SearchLocationMarker({
       .bindPopup(popupNode, {
         className: 'geo-custom-popup',
         maxWidth: 260,
+        autoPanPaddingTopLeft: L.point(16, 116),
+        autoPanPaddingBottomRight: L.point(16, 40),
       })
       .addTo(map);
 
@@ -2219,38 +1879,6 @@ function SearchLocationMarker({
       if (markerRef.current === marker) markerRef.current = null;
     };
   }, [location, map, onSetAOI]);
-
-  return null;
-}
-
-// ────────────────────────── Smart Select (SAM) Handler ──────────────────────────
-function SmartSelectHandler({
-  enabled,
-  onSmartSelectClick,
-}: {
-  enabled?: boolean;
-  onSmartSelectClick?: (lat: number, lng: number) => void;
-}) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!map || !enabled || !onSmartSelectClick) return;
-
-    const container = map.getContainer();
-    const prevCursor = container.style.cursor;
-    container.style.cursor = 'crosshair';
-
-    const onClick = (e: L.LeafletMouseEvent) => {
-      onSmartSelectClick(e.latlng.lat, e.latlng.lng);
-    };
-
-    map.on('click', onClick);
-
-    return () => {
-      container.style.cursor = prevCursor;
-      map.off('click', onClick);
-    };
-  }, [map, enabled, onSmartSelectClick]);
 
   return null;
 }
@@ -2417,9 +2045,9 @@ function BuildingFootprintsLayer({
     try {
       layerRef.current = L.geoJSON(geojsonData, {
         style: {
-          color: '#C8834C',
+          color: '#8F6A1C',
           weight: 1.8,
-          fillColor: '#C8834C',
+          fillColor: '#8F6A1C',
           fillOpacity: 0.35,
           dashArray: '3 2',
         },
@@ -2427,7 +2055,7 @@ function BuildingFootprintsLayer({
           const props = feature.properties || {};
           const popupContent = `
             <div style="font-family: 'IBM Plex Sans', sans-serif; font-size: 12px; color: #EDE8DB; background: #1B1D19; padding: 6px 10px; border-radius: 4px; border: 1px solid #35372E;">
-              <div style="font-weight: 600; color: #C8834C; margin-bottom: 2px;">Building #${props.id || 1}</div>
+              <div style="font-weight: 600; color: #8F6A1C; margin-bottom: 2px;">Building #${props.id || 1}</div>
               <div>Area: <b>${props.area_m2 || 0} m²</b></div>
               <div>Perimeter: <b>${props.perimeter_m || 0} m</b></div>
               <div>Compactness: <b>${props.compactness || 0}</b></div>
@@ -2480,12 +2108,6 @@ export default function MapComponent({
   landsatNdviUrl,
   changeYearUrl,
   changeMagnitudeUrl,
-  baselineTrueColorUrl,
-  baselineFalseColorUrl,
-  baselineNdviUrl,
-  baselineClassifiedUrl,
-  compareMode = false,
-  activeTimePeriod = 'target',
   opacity,
   activeLayer,
   mapCenter,
@@ -2493,15 +2115,16 @@ export default function MapComponent({
   searchLocation,
   onSetAOIAtPoint,
   confidenceVisible = false,
-  confidenceThreshold = 72,
+  confidenceUrl,
   measurementMode = false,
   noteMode = false,
   notes = [],
   onNoteAdd,
   swipeActive: externalSwipeActive,
   onSwipeActiveChange,
-  smartSelectMode = false,
-  onSmartSelectClick,
+  correctMode = false,
+  corrections = [],
+  onCorrectionAdd = () => {},
   spectralInspectorMode = false,
   onSpectralInspectorClick,
   inspectedSpectralCoord,
@@ -2517,9 +2140,7 @@ export default function MapComponent({
   onCursorMove,
 }: MapComponentProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [legendOpen, setLegendOpen] = useState(false);
   const [swipeActive, setSwipeActive] = useState(externalSwipeActive ?? false);
-  const [isAutoWiping, setIsAutoWiping] = useState(false);
   const [swipeLeft, setSwipeLeft] = useState<string>('true_color');
   const [swipeRight, setSwipeRight] = useState<string>('classified');
   const [aoiCoords, setAoiCoords] = useState<number[][]>(externalAoiCoords);
@@ -2535,28 +2156,8 @@ export default function MapComponent({
   useEffect(() => {
     if (externalSwipeActive !== undefined) {
       setSwipeActive(externalSwipeActive);
-      if (!externalSwipeActive) {
-        setIsAutoWiping(false);
-      }
     }
   }, [externalSwipeActive]);
-
-  // Sync initial swipe layers when compareMode changes
-  useEffect(() => {
-    if (externalSwipeActive === undefined) {
-      setSwipeActive(false);
-      if (onSwipeActiveChange) {
-        onSwipeActiveChange(false);
-      }
-    }
-    if (compareMode) {
-      setSwipeLeft('target_classified');
-      setSwipeRight('baseline_classified');
-    } else {
-      setSwipeLeft('true_color');
-      setSwipeRight('classified');
-    }
-  }, [compareMode, onSwipeActiveChange, externalSwipeActive]);
 
   // Wrap onAOIDrawn to also track coords locally for the AOI boundary
   const handleAOIDrawn = useCallback((coords: number[][]) => {
@@ -2568,9 +2169,6 @@ export default function MapComponent({
   const handleToggleSwipe = () => {
     const nextVal = !swipeActive;
     setSwipeActive(nextVal);
-    if (!nextVal) {
-      setIsAutoWiping(false);
-    }
     if (onSwipeActiveChange) {
       onSwipeActiveChange(nextVal);
     }
@@ -2596,59 +2194,31 @@ export default function MapComponent({
     landsatFalseColorUrl ||
     landsatNdviUrl ||
     changeYearUrl ||
-    changeMagnitudeUrl ||
-    baselineTrueColorUrl ||
-    baselineFalseColorUrl ||
-    baselineNdviUrl ||
-    baselineClassifiedUrl
+    changeMagnitudeUrl
   );
-  const hasActiveOverlay = activeLayer !== 'none' && hasOverlays;
 
-  // Build map of available layer URLs
-  const layerUrls: Record<string, string | undefined> = compareMode
-    ? {
-        target_classified: classifiedUrl,
-        baseline_classified: baselineClassifiedUrl,
-        target_true_color: trueColorUrl,
-        baseline_true_color: baselineTrueColorUrl,
-        target_false_color: falseColorUrl,
-        baseline_false_color: baselineFalseColorUrl,
-        target_ndvi: ndviUrl,
-        baseline_ndvi: baselineNdviUrl,
-        sar: sarUrl,
-        landsat_true_color: landsatTrueColorUrl,
-        landsat_false_color: landsatFalseColorUrl,
-        landsat_ndvi: landsatNdviUrl,
-        change_year: changeYearUrl,
-        change_magnitude: changeMagnitudeUrl,
-        slope: slopeUrl,
-        elevation: elevationUrl,
-        hillshade: hillshadeUrl,
-        ndbi: ndbiUrl,
-        mndwi: mndwiUrl,
-        nbr: nbrUrl,
-      }
-    : {
-        true_color: trueColorUrl,
-        false_color: falseColorUrl,
-        ndvi: ndviUrl,
-        sar: sarUrl,
-        landsat_true_color: landsatTrueColorUrl,
-        landsat_false_color: landsatFalseColorUrl,
-        landsat_ndvi: landsatNdviUrl,
-        change_year: changeYearUrl,
-        change_magnitude: changeMagnitudeUrl,
-        classified: classifiedUrl,
-        climate_temp: climateTempUrl,
-        climate_precip: climatePrecipUrl,
-        climate_soil: climateSoilUrl,
-        slope: slopeUrl,
-        elevation: elevationUrl,
-        hillshade: hillshadeUrl,
-        ndbi: ndbiUrl,
-        mndwi: mndwiUrl,
-        nbr: nbrUrl,
-      };
+  // Layers that can be swiped
+  const layerUrls: Record<string, string | undefined> = {
+    true_color: trueColorUrl,
+    false_color: falseColorUrl,
+    ndvi: ndviUrl,
+    sar: sarUrl,
+    landsat_true_color: landsatTrueColorUrl,
+    landsat_false_color: landsatFalseColorUrl,
+    landsat_ndvi: landsatNdviUrl,
+    change_year: changeYearUrl,
+    change_magnitude: changeMagnitudeUrl,
+    classified: classifiedUrl,
+    climate_temp: climateTempUrl,
+    climate_precip: climatePrecipUrl,
+    climate_soil: climateSoilUrl,
+    slope: slopeUrl,
+    elevation: elevationUrl,
+    hillshade: hillshadeUrl,
+    ndbi: ndbiUrl,
+    mndwi: mndwiUrl,
+    nbr: nbrUrl,
+  };
 
   // Available layers for swipe dropdowns
   const availableLayers = Object.entries(layerUrls).filter(([, url]) => !!url);
@@ -2682,138 +2252,50 @@ export default function MapComponent({
   // Label helpers for swipe
   const layerLabel = (key: string) => {
     const labels: Record<string, string> = {
-      true_color: 'True Color (Optical)',
-      false_color: 'False Color (NIR)',
-      ndvi: 'NDVI (Canopy Vigor)',
-      sar: 'Sentinel-1 SAR Radar',
-      change_year: 'Disturbance Onset Year',
-      change_magnitude: 'Disturbance Severity',
-      classified: 'Classified LULC',
-      target_classified: 'Target Classified LULC',
-      baseline_classified: 'Baseline Classified LULC',
-      target_true_color: 'Target True Color',
-      baseline_true_color: 'Baseline True Color',
-      target_false_color: 'Target False Color',
-      baseline_false_color: 'Baseline False Color',
-      target_ndvi: 'Target NDVI',
-      baseline_ndvi: 'Baseline NDVI',
-      slope: 'Topographic Slope',
-      elevation: 'Copernicus 30m DEM',
-      hillshade: '3D Terrain Hillshade',
-      ndbi: 'NDBI (Built-Up)',
-      mndwi: 'MNDWI (Water Body)',
-      nbr: 'NBR (Burn Severity)',
-      landsat_true_color: 'Landsat 8/9 True Color (30m)',
-      landsat_false_color: 'Landsat 8/9 False Color (30m)',
-      landsat_ndvi: 'Landsat 8/9 NDVI (30m)',
+      true_color: 'True color',
+      false_color: 'False color',
+      ndvi: 'NDVI, vegetation',
+      sar: 'Radar',
+      change_year: 'Year of vegetation loss',
+      change_magnitude: 'Severity of loss',
+      classified: 'Land cover',
+      slope: 'Slope',
+      elevation: 'Elevation',
+      hillshade: 'Hillshade',
+      ndbi: 'Built-up (NDBI)',
+      mndwi: 'Water (MNDWI)',
+      nbr: 'Burn (NBR)',
+      landsat_true_color: 'Landsat true color',
+      landsat_false_color: 'Landsat false color',
+      landsat_ndvi: 'Landsat NDVI',
     };
     return labels[key] || key;
   };
-
-  // Preset comparison pairs
-  const swipePresets = [
-    {
-      id: 's2_vs_landsat',
-      name: 'Sentinel-2 vs Landsat 8/9',
-      left: compareMode ? (layerUrls.target_true_color ? 'target_true_color' : 'true_color') : 'true_color',
-      right: 'landsat_true_color',
-      available: !!(
-        (layerUrls.target_true_color || layerUrls.true_color) &&
-        layerUrls.landsat_true_color
-      ),
-      badge: '🛰️ S2 vs Landsat',
-    },
-    {
-      id: 'baseline_vs_target',
-      name: 'Baseline vs Current',
-      left: 'baseline_classified',
-      right: 'target_classified',
-      available: !!(layerUrls.baseline_classified && layerUrls.target_classified),
-      badge: '⏳ Temporal',
-    },
-    {
-      id: 'change_vs_optical',
-      name: 'Disturbance vs Optical',
-      left: 'change_year',
-      right: compareMode ? (layerUrls.target_true_color ? 'target_true_color' : 'true_color') : 'true_color',
-      available: !!(layerUrls.change_year && (layerUrls.target_true_color || layerUrls.true_color)),
-      badge: '🔥 Disturbance Map',
-    },
-    {
-      id: 'sat_vs_lulc',
-      name: 'Satellite vs LULC',
-      left: compareMode ? (layerUrls.target_true_color ? 'target_true_color' : 'true_color') : 'true_color',
-      right: compareMode ? (layerUrls.target_classified ? 'target_classified' : 'classified') : 'classified',
-      available: !!(
-        (layerUrls.target_true_color || layerUrls.true_color) &&
-        (layerUrls.target_classified || layerUrls.classified)
-      ),
-      badge: '🛰️ Sat vs LULC',
-    },
-    {
-      id: 'sar_vs_optical',
-      name: 'SAR Radar vs Optical',
-      left: 'sar',
-      right: compareMode ? (layerUrls.target_true_color ? 'target_true_color' : 'true_color') : 'true_color',
-      available: !!(layerUrls.sar && (layerUrls.target_true_color || layerUrls.true_color)),
-      badge: '📡 SAR vs Optical',
-    },
-    {
-      id: 'ndvi_change',
-      name: 'Canopy Change',
-      left: 'baseline_ndvi',
-      right: 'target_ndvi',
-      available: !!(layerUrls.baseline_ndvi && layerUrls.target_ndvi),
-      badge: '🌱 NDVI Change',
-    },
-    {
-      id: 'sat_vs_terrain',
-      name: 'Optical vs Terrain',
-      left: compareMode ? (layerUrls.target_true_color ? 'target_true_color' : 'true_color') : 'true_color',
-      right: layerUrls.hillshade ? 'hillshade' : 'slope',
-      available: !!(
-        (layerUrls.target_true_color || layerUrls.true_color) &&
-        (layerUrls.hillshade || layerUrls.slope)
-      ),
-      badge: '🏔️ Sat vs DEM',
-    },
-    {
-      id: 'water_vs_urban',
-      name: 'Water vs Urban',
-      left: 'mndwi',
-      right: 'ndbi',
-      available: !!(layerUrls.mndwi && layerUrls.ndbi),
-      badge: '💧 Water vs NDBI',
-    },
-  ];
 
   // Determine if swipe mode can be activated (need at least 2 layers)
   const canSwipe = availableLayers.length >= 2;
   const swipeLeftUrl = layerUrls[swipeLeft];
   const swipeRightUrl = layerUrls[swipeRight];
 
-  // Current active layers based on selected time period
-  const currentTrueColorUrl = compareMode && activeTimePeriod === 'baseline' ? baselineTrueColorUrl : trueColorUrl;
-  const currentFalseColorUrl = compareMode && activeTimePeriod === 'baseline' ? baselineFalseColorUrl : falseColorUrl;
-  const currentNdviUrl = compareMode && activeTimePeriod === 'baseline' ? baselineNdviUrl : ndviUrl;
-  const currentClassifiedUrl = compareMode && activeTimePeriod === 'baseline' ? baselineClassifiedUrl : classifiedUrl;
-
   return (
     <div
       ref={containerRef}
-      className={`geo-map-shell relative w-full h-full overflow-hidden ${isFullscreen ? 'bg-[#F4F1E8]' : ''}`}
+      className={`geo-map-shell relative w-full h-full overflow-hidden ${isFullscreen ? 'bg-[#F4F5F3]' : ''}`}
     >
       <MapContainer
         center={mapCenter}
         zoom={mapZoom}
         zoomControl={false}
+        zoomSnap={0.5}
+        // With tile fading on, Leaflet can leave tiles of an earlier zoom stuck behind see-through label layers
+        fadeAnimation={false}
         className="w-full h-full"
       >
-        <MapController center={mapCenter} zoom={mapZoom} />
+        <MapController center={mapCenter} zoom={mapZoom} coords={externalAoiCoords} />
 
         {/* Base Layers */}
         <LayersControl position="bottomleft">
-          <LayersControl.BaseLayer checked name="Satellite Imagery">
+          <LayersControl.BaseLayer checked name="Satellite">
             <LayerGroup>
               <TileLayer
                 attribution='&copy; <a href="https://www.esri.com/">Esri</a>'
@@ -2832,23 +2314,7 @@ export default function MapComponent({
               />
             </LayerGroup>
           </LayersControl.BaseLayer>
-          <LayersControl.BaseLayer name="Dark Streets">
-            <LayerGroup>
-              <TileLayer
-                attribution='&copy; <a href="https://www.esri.com/">Esri</a>'
-                url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                maxZoom={19}
-                maxNativeZoom={16}
-              />
-              <TileLayer
-                attribution='&copy; <a href="https://www.esri.com/">Esri</a>'
-                url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
-                maxZoom={19}
-                maxNativeZoom={16}
-              />
-            </LayerGroup>
-          </LayersControl.BaseLayer>
-          <LayersControl.BaseLayer name="Standard Streets">
+          <LayersControl.BaseLayer name="Streets">
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -2858,17 +2324,17 @@ export default function MapComponent({
         </LayersControl>
 
         {/* Dynamic GEE Imagery Overlays: only shown when swipe is NOT active */}
-        {!swipeActive && activeLayer === 'true_color' && currentTrueColorUrl && (
-          <TileLayer key={currentTrueColorUrl} url={currentTrueColorUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Sentinel-2" />
+        {!swipeActive && activeLayer === 'true_color' && trueColorUrl && (
+          <TileLayer key={trueColorUrl} url={trueColorUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Sentinel-2" />
         )}
-        {!swipeActive && activeLayer === 'false_color' && currentFalseColorUrl && (
-          <TileLayer key={currentFalseColorUrl} url={currentFalseColorUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Sentinel-2 False Color" />
+        {!swipeActive && activeLayer === 'false_color' && falseColorUrl && (
+          <TileLayer key={falseColorUrl} url={falseColorUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Sentinel-2 False Color" />
         )}
-        {!swipeActive && activeLayer === 'ndvi' && currentNdviUrl && (
-          <TileLayer key={currentNdviUrl} url={currentNdviUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Sentinel-2 NDVI" />
+        {!swipeActive && activeLayer === 'ndvi' && ndviUrl && (
+          <TileLayer key={ndviUrl} url={ndviUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Sentinel-2 NDVI" />
         )}
-        {!swipeActive && activeLayer === 'classified' && currentClassifiedUrl && (
-          <TileLayer key={currentClassifiedUrl} url={currentClassifiedUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Classifier" />
+        {!swipeActive && activeLayer === 'classified' && classifiedUrl && (
+          <TileLayer key={classifiedUrl} url={classifiedUrl} opacity={opacity} zIndex={400} attribution="Google Earth Engine Classifier" />
         )}
         {!swipeActive && activeLayer === 'slope' && slopeUrl && (
           <TileLayer key={slopeUrl} url={slopeUrl} opacity={opacity} zIndex={400} attribution="Copernicus DEM Slope" />
@@ -2910,8 +2376,7 @@ export default function MapComponent({
         {/* Building Footprints Vector Layer */}
         <BuildingFootprintsLayer geojsonData={buildingFootprintsGeoJSON} visible={showBuildings} />
 
-        {/* Smart Select (SAM) interactive click handler */}
-        <SmartSelectHandler enabled={smartSelectMode} onSmartSelectClick={onSmartSelectClick} />
+        <CorrectionTool enabled={correctMode} corrections={corrections} area={externalAoiCoords} classifiedUrl={classifiedUrl} onAdd={onCorrectionAdd} />
 
         {/* Spectral Inspector interactive click handler & marker */}
         <SpectralInspectorHandler
@@ -2927,13 +2392,11 @@ export default function MapComponent({
           inspectedPoint={inspectedTimelineCoord}
         />
 
-        <SearchLocationMarker location={searchLocation} onSetAOI={onSetAOIAtPoint} />
+        <SearchLocationMarker location={searchLocation} aoiCoords={aoiCoords} onSetAOI={onSetAOIAtPoint} />
 
-        <ConfidenceOverlay
-          coords={aoiCoords}
-          visible={confidenceVisible}
-          threshold={confidenceThreshold}
-        />
+        {confidenceVisible && confidenceUrl && (
+          <TileLayer key={confidenceUrl} url={confidenceUrl} opacity={opacity} zIndex={450} attribution="Classifier confidence" />
+        )}
 
         <NotesLayer
           notes={notes}
@@ -2959,7 +2422,6 @@ export default function MapComponent({
         <ScaleBar />
 
         {/* Minimap Overview */}
-        <Minimap />
 
         {/* Swipe comparison: managed inside the map context */}
         {swipeActive && swipeLeftUrl && swipeRightUrl && (
@@ -2969,282 +2431,45 @@ export default function MapComponent({
             leftLabel={layerLabel(swipeLeft)}
             rightLabel={layerLabel(swipeRight)}
             opacity={opacity}
-            isAutoWiping={isAutoWiping}
-            onToggleAutoWipe={() => setIsAutoWiping((v) => !v)}
           />
         )}
       </MapContainer>
 
-      {/* ── Draggable Swipe Comparison Bar (top-center) ── */}
-      {canSwipe && (
-        <DraggableContainer centerHorizontally defaultPosition={{ x: 0, y: 12 }} zIndex={1003}>
-          <div className="flex flex-col gap-1.5 bg-[#FAF9F5]/98 backdrop-blur-md border border-[#D8D5CA] rounded-xl p-2 shadow-lg cursor-grab active:cursor-grabbing max-w-[92vw]">
-            {/* Top controls row */}
-            <div className="flex items-center gap-2">
-              {/* Grip handle */}
-              <div className="flex flex-col gap-0.5 justify-center opacity-40 hover:opacity-80 transition-opacity select-none mr-0.5">
-                <div className="flex gap-0.5">
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                </div>
-                <div className="flex gap-0.5">
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                </div>
-              </div>
-
-              {swipeActive ? (
-                <>
-                  <div className="flex items-center gap-1.5">
-                    {/* Left layer select */}
-                    <div className="flex items-center gap-1 bg-[#F4F1E8] border border-[#D8D5CA] rounded px-2 py-0.5">
-                      <span className="w-2 h-2 rounded-full bg-[#D9622B]" />
-                      <select
-                        value={swipeLeft}
-                        onChange={(e) => setSwipeLeft(e.target.value)}
-                        className="bg-transparent text-[11px] text-[#1A1D23] font-semibold outline-none cursor-pointer max-w-[140px] truncate"
-                      >
-                        {availableLayers.map(([key]) => (
-                          <option key={key} value={key} className="bg-[#FAF9F5] text-[#1A1D23]">
-                            {layerLabel(key)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <span className="text-[#69706A] text-[10px] font-bold px-0.5 uppercase tracking-wider">vs</span>
-
-                    {/* Right layer select */}
-                    <div className="flex items-center gap-1 bg-[#F4F1E8] border border-[#D8D5CA] rounded px-2 py-0.5">
-                      <span className="w-2 h-2 rounded-full bg-[#416B73]" />
-                      <select
-                        value={swipeRight}
-                        onChange={(e) => setSwipeRight(e.target.value)}
-                        className="bg-transparent text-[11px] text-[#1A1D23] font-semibold outline-none cursor-pointer max-w-[140px] truncate"
-                      >
-                        {availableLayers.map(([key]) => (
-                          <option key={key} value={key} className="bg-[#FAF9F5] text-[#1A1D23]">
-                            {layerLabel(key)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Auto-Wipe animation toggle button */}
-                  <button
-                    onClick={() => setIsAutoWiping((v) => !v)}
-                    title={isAutoWiping ? "Pause automated curtain wipe" : "Start cinematic auto-wipe animation"}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-[10.5px] font-semibold transition cursor-pointer ${
-                      isAutoWiping
-                        ? 'bg-[#D9622B]/15 text-[#D9622B] border border-[#D9622B]/40 shadow-xs'
-                        : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border border-[#D8D5CA]'
-                    }`}
-                  >
-                    {isAutoWiping ? (
-                      <>
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#D9622B] animate-ping" />
-                        <span>Pause Wipe</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>▶</span>
-                        <span>Auto-Wipe</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Exit Swipe button */}
-                  <button
-                    onClick={handleToggleSwipe}
-                    className="flex items-center gap-1 px-2 py-1 rounded text-[10.5px] font-semibold bg-[#F4F1E8] hover:bg-rose-50 hover:text-rose-700 text-[#69706A] border border-[#D8D5CA] transition cursor-pointer"
-                  >
-                    ✕ Exit
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={handleToggleSwipe}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded text-xs font-semibold text-[#1A1D23] bg-[#FAF9F5] hover:bg-[#F4F1E8] border border-[#D8D5CA] transition cursor-pointer shadow-xs"
-                >
-                  <span className="text-[#D9622B]">⚡</span>
-                  <span>Split-Screen Swipe Curtain</span>
-                </button>
-              )}
-            </div>
-
-            {/* Presets Row (visible when swipe is active) */}
-            {swipeActive && (
-              <div className="flex items-center gap-1 pt-1 border-t border-[#D8D5CA] overflow-x-auto pb-0.5">
-                <span className="text-[9.5px] text-[#69706A] uppercase tracking-wider font-semibold mr-1 shrink-0">
-                  Presets:
-                </span>
-                {swipePresets.filter((p) => p.available).map((preset) => {
-                  const isActive = swipeLeft === preset.left && swipeRight === preset.right;
-                  return (
-                    <button
-                      key={preset.id}
-                      onClick={() => {
-                        setSwipeLeft(preset.left);
-                        setSwipeRight(preset.right);
-                      }}
-                      className={`text-[10px] px-2 py-0.5 rounded transition shrink-0 cursor-pointer font-medium ${
-                        isActive
-                          ? 'bg-[#D9622B] text-white font-bold shadow-xs'
-                          : 'bg-[#F4F1E8] hover:bg-[#E9E6DC] text-[#1A1D23] border border-[#D8D5CA]'
-                      }`}
-                    >
-                      {preset.badge} {preset.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </DraggableContainer>
+      {swipeActive && canSwipe && (
+        <div className="swipe-bar">
+          <select className="gc-field" value={swipeLeft} onChange={(e) => setSwipeLeft(e.target.value)} aria-label="Left layer">
+            {availableLayers.map(([key]) => <option key={key} value={key}>{layerLabel(key)}</option>)}
+          </select>
+          <select className="gc-field" value={swipeRight} onChange={(e) => setSwipeRight(e.target.value)} aria-label="Right layer">
+            {availableLayers.map(([key]) => <option key={key} value={key}>{layerLabel(key)}</option>)}
+          </select>
+          <button type="button" className="gc-btn gc-btn-sm" onClick={handleToggleSwipe}>Done</button>
+        </div>
       )}
 
-      {/* ── Draggable Collapsible Legend ── */}
-      {hasOverlays && (
-        <DraggableContainer defaultPosition={{ x: 16, y: 52, bottom: true }} zIndex={1002}>
-          <div
-            className={`transition-all duration-300 ease-in-out ${
-              legendOpen ? 'max-w-[220px]' : ''
-            }`}
-          >
-            {/* Collapsed state */}
-            {!legendOpen && (
-              <div className="flex items-center gap-1 bg-[#FAF9F5]/95 backdrop-blur-md border border-[#D8D5CA] rounded p-1 cursor-grab active:cursor-grabbing shadow-md">
-                {/* Grip handle */}
-                <div className="flex flex-col gap-0.5 justify-center opacity-40 hover:opacity-80 transition-opacity cursor-grab active:cursor-grabbing select-none px-0.5">
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                  <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                </div>
-                <button
-                  onClick={() => setLegendOpen(true)}
-                  className="w-8 h-8 bg-[#F4F1E8] text-[#1A1D23] rounded hover:bg-[#E9E6DC] transition flex items-center justify-center font-bold text-lg cursor-pointer border border-[#D8D5CA]"
-                  aria-label="Open legend"
-                  title="Show Legend"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <rect x="3" y="3" width="7" height="7" rx="1" />
-                    <rect x="14" y="3" width="7" height="7" rx="1" />
-                    <rect x="3" y="14" width="7" height="7" rx="1" />
-                    <rect x="14" y="14" width="7" height="7" rx="1" />
-                  </svg>
-                </button>
-              </div>
-            )}
-
-            {/* Expanded state */}
-            {legendOpen && (
-              <div className="bg-[#FAF9F5]/98 backdrop-blur-xl border border-[#D8D5CA] rounded shadow-xl overflow-hidden cursor-grab active:cursor-grabbing">
-                {/* Header with collapse button */}
-                <div className="flex items-center justify-between px-3 py-2 border-b border-[#D8D5CA] bg-[#F4F1E8]">
-                  <div className="flex items-center gap-1.5">
-                    {/* Grip handle */}
-                    <div className="flex flex-col gap-0.5 justify-center opacity-40 hover:opacity-80 transition-opacity cursor-grab active:cursor-grabbing select-none mr-0.5">
-                      <div className="flex gap-0.5">
-                        <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                        <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                      </div>
-                      <div className="flex gap-0.5">
-                        <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                        <div className="w-1 h-1 rounded-full bg-[#BCB8AA]" />
-                      </div>
-                    </div>
-                    <h4 className="text-[11px] font-bold text-[#1A1D23] uppercase tracking-wider">
-                      {activeLayer !== 'none' && LAYER_INFO[activeLayer]
-                        ? LAYER_INFO[activeLayer].title
-                        : 'Legend'}
-                    </h4>
-                  </div>
-                  <button
-                    onClick={() => setLegendOpen(false)}
-                    className="w-5 h-5 text-[#69706A] hover:text-[#1A1D23] transition flex items-center justify-center rounded cursor-pointer"
-                    aria-label="Collapse legend"
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                      <path d="M6 9l6 6 6-6" />
-                    </svg>
-                  </button>
-                </div>
-
-                <div className="px-3 py-2.5 space-y-2 cursor-default" onPointerDown={(e) => e.stopPropagation()}>
-                  {/* Classified layer legend: show LULC classes */}
-                  {(activeLayer === 'classified' || (swipeActive && (
-                    swipeLeft === 'classified' || swipeRight === 'classified' ||
-                    swipeLeft === 'target_classified' || swipeRight === 'target_classified' ||
-                    swipeLeft === 'baseline_classified' || swipeRight === 'baseline_classified'
-                  ))) && (
-                    <div className="space-y-1.5">
-                      <div className="grid grid-cols-1 gap-1">
-                        {LULC_CLASSES.map((cls) => (
-                          <div key={cls.name} className="flex items-center gap-2">
-                            <span
-                              className="w-3 h-3 rounded-xs border border-[#D8D5CA] flex-shrink-0 shadow-xs"
-                              style={{ backgroundColor: cls.color }}
-                            />
-                            <span className="text-[10px] text-[#1A1D23] font-medium">{cls.name}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Non-classified layer legend: show band/index info */}
-                  {activeLayer !== 'none' && activeLayer !== 'classified' && !swipeActive && LAYER_INFO[activeLayer] && (
-                    <div className="space-y-1.5">
-                      <p className="text-[10px] text-[#69706A] leading-relaxed">
-                        {LAYER_INFO[activeLayer].description}
-                      </p>
-                      {LAYER_INFO[activeLayer].bands && (
-                        <div className="grid grid-cols-1 gap-0.5 pt-0.5">
-                          {LAYER_INFO[activeLayer].bands!.map((band) => (
-                            <div key={band.label} className="flex items-center gap-2">
-                              <span
-                                className="w-3 h-3 rounded-xs flex-shrink-0"
-                                style={{ backgroundColor: band.color }}
-                              />
-                              <span className="text-[10px] text-[#454B46] font-medium">{band.label}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Swipe mode: show both layer names */}
-                  {swipeActive && !(
-                    swipeLeft === 'classified' || swipeRight === 'classified' ||
-                    swipeLeft === 'target_classified' || swipeRight === 'target_classified' ||
-                    swipeLeft === 'baseline_classified' || swipeRight === 'baseline_classified'
-                  ) && (
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#D9622B] flex-shrink-0" />
-                        <span className="text-[10px] text-[#1A1D23] font-medium">Left: {layerLabel(swipeLeft)}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#416B73] flex-shrink-0" />
-                        <span className="text-[10px] text-[#1A1D23] font-medium">Right: {layerLabel(swipeRight)}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* AOI indicator when boundary is active */}
-                  {aoiCoords.length > 2 && (
-                    <div className="flex items-center gap-2 pt-1 border-t border-[#D8D5CA]">
-                      <span className="w-4 h-0 border-t-2 border-dashed border-[#D9622B] flex-shrink-0" />
-                      <span className="text-[10px] text-[#69706A] font-medium">AOI Boundary</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </DraggableContainer>
+      {/* Legend */}
+      {(confidenceVisible || (hasOverlays && activeLayer !== 'none')) && !swipeActive && (
+        <div className="map-legend">
+          {confidenceVisible ? (
+            <div className="legend-ramp">
+              <b>Classifier confidence</b>
+              <div>{CONFIDENCE_RAMP.map((c) => <i key={c} style={{ background: c }} />)}</div>
+              <p><span>30% or less</span><span>100%</span></p>
+            </div>
+          ) : (
+            <details>
+              <summary>{LAYER_INFO[activeLayer]?.title ?? layerLabel(activeLayer)}</summary>
+              {activeLayer === 'classified' ? (
+                <ul>{LULC_CLASSES.map((c) => <li key={c.name}><i style={{ background: c.color }} />{c.name}</li>)}</ul>
+              ) : (
+                <>
+                  {LAYER_INFO[activeLayer] && <p>{LAYER_INFO[activeLayer].description}</p>}
+                  <ul>{LAYER_INFO[activeLayer]?.bands?.map((b) => <li key={b.label}><i style={{ background: b.color }} />{b.label}</li>)}</ul>
+                </>
+              )}
+            </details>
+          )}
+        </div>
       )}
 
       {/* ── Elevation Profile Transect Drawer / Panel ── */}

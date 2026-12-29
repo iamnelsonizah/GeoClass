@@ -5,33 +5,21 @@ Allows researchers and geospatial analysts to save their active AOIs, layer stat
 and generate shareable permalinks.
 """
 
-import os
 import json
-import sqlite3
 import uuid
 import logging
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
+from storage import database
+
 logger = logging.getLogger("geoclass")
-
-DB_PATH = os.getenv("GEOCLASS_DB_PATH", os.path.join(os.path.dirname(__file__), "geoclass_projects.db"))
-
-@contextmanager
-def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-    finally:
-        conn.close()
 
 def init_projects_db():
     """Initializes the projects table if it does not already exist."""
     try:
-        with get_db_connection() as conn:
-            conn.execute("""
+        with database() as db:
+            db.run("""
                 CREATE TABLE IF NOT EXISTS projects (
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
@@ -42,7 +30,6 @@ def init_projects_db():
                     updated_at TEXT NOT NULL
                 )
             """)
-            conn.commit()
             logger.info("Projects database initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize projects database: {e}")
@@ -68,8 +55,8 @@ def save_project(
     aoi_str = json.dumps(aoi_geojson)
     layer_str = json.dumps(layer_state)
 
-    with get_db_connection() as conn:
-        conn.execute("""
+    with database() as db:
+        db.run("""
             INSERT INTO projects (id, title, description, aoi_geojson, layer_state, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
@@ -79,7 +66,6 @@ def save_project(
                 layer_state=excluded.layer_state,
                 updated_at=excluded.updated_at
         """, (pid, title, description or "", aoi_str, layer_str, now_iso, now_iso))
-        conn.commit()
 
     return {
         "id": pid,
@@ -93,9 +79,8 @@ def save_project(
 
 def get_project(project_id: str) -> Optional[Dict[str, Any]]:
     """Retrieves a single project by ID."""
-    with get_db_connection() as conn:
-        cursor = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,))
-        row = cursor.fetchone()
+    with database() as db:
+        row = db.row("SELECT * FROM projects WHERE id = ?", (project_id,))
         if not row:
             return None
 
@@ -111,12 +96,11 @@ def get_project(project_id: str) -> Optional[Dict[str, Any]]:
 
 def list_projects(limit: int = 50) -> List[Dict[str, Any]]:
     """Lists saved projects ordered by most recent."""
-    with get_db_connection() as conn:
-        cursor = conn.execute(
+    with database() as db:
+        rows = db.rows(
             "SELECT id, title, description, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT ?",
             (limit,)
         )
-        rows = cursor.fetchall()
         return [
             {
                 "id": row["id"],
@@ -130,7 +114,5 @@ def list_projects(limit: int = 50) -> List[Dict[str, Any]]:
 
 def delete_project(project_id: str) -> bool:
     """Deletes a project by ID."""
-    with get_db_connection() as conn:
-        cursor = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-        conn.commit()
-        return cursor.rowcount > 0
+    with database() as db:
+        return db.run("DELETE FROM projects WHERE id = ?", (project_id,)) > 0

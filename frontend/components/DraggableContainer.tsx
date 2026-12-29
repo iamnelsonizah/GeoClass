@@ -4,7 +4,8 @@ import { useState, useRef, useEffect } from 'react';
 
 export interface DraggableContainerProps {
   children: React.ReactNode;
-  defaultPosition?: { x: number; y: number; right?: boolean; bottom?: boolean };
+  /** `y` may be a CSS length, e.g. 'var(--map-top)', until the user drags the box. */
+  defaultPosition?: { x: number; y: number | string; right?: boolean; bottom?: boolean };
   centerHorizontally?: boolean;
   className?: string;
   zIndex?: number;
@@ -19,10 +20,26 @@ export function DraggableContainer({
 }: DraggableContainerProps) {
   const [position, setPosition] = useState({
     x: defaultPosition.x,
-    y: defaultPosition.y,
+    y: typeof defaultPosition.y === 'number' ? defaultPosition.y : 0,
   });
   const [hasDragged, setHasDragged] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Keep a dragged box inside the map when panels open or the window shrinks.
+  useEffect(() => {
+    const box = containerRef.current;
+    const parent = box?.parentElement;
+    if (!hasDragged || !box || !parent) return;
+    const ro = new ResizeObserver(() => {
+      setPosition((pos) => {
+        const x = Math.max(8, Math.min(pos.x, parent.clientWidth - box.offsetWidth - 8));
+        const y = Math.max(8, Math.min(pos.y, parent.clientHeight - box.offsetHeight - 8));
+        return x === pos.x && y === pos.y ? pos : { x, y };
+      });
+    });
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [hasDragged]);
+
   const dragStartRef = useRef<{ mouseX: number; mouseY: number; posX: number; posY: number } | null>(null);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -107,9 +124,9 @@ export function DraggableContainer({
 
   if (!hasDragged) {
     if (defaultPosition.bottom) {
-      style.bottom = `${defaultPosition.y}px`;
+      style.bottom = defaultPosition.y;
     } else {
-      style.top = `${defaultPosition.y}px`;
+      style.top = defaultPosition.y;
     }
 
     if (defaultPosition.right) {

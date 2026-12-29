@@ -185,6 +185,27 @@ def get_dynamic_world_composite(
     # Use mode reducer to get the most frequent class label for each pixel
     return collection.select('label').reduce(ee.Reducer.mode()).clip(aoi).rename('label')
 
+DW_PROBABILITY_BANDS = [
+    'water', 'trees', 'grass', 'flooded_vegetation', 'crops',
+    'shrub_and_scrub', 'built', 'bare', 'snow_and_ice',
+]
+
+def get_dynamic_world_confidence(aoi: ee.Geometry, start_date: str, end_date: str) -> ee.Image:
+    """
+    How sure Dynamic World is of its label: the period-average probability of the class
+    each pixel ends up with, as a 0-1 'confidence' band.
+    """
+    probabilities = (
+        ee.ImageCollection('GOOGLE/DYNAMICWORLD/V1')
+        .filterBounds(aoi)
+        .filterDate(start_date, end_date)
+        .select(DW_PROBABILITY_BANDS)
+        .mean()
+        .toArray()
+    )
+    label = get_dynamic_world_composite(aoi, start_date, end_date).toInt()
+    return probabilities.updateMask(label.mask()).arrayGet(label.unmask(0)).rename('confidence')
+
 def add_ndvi(image: ee.Image) -> ee.Image:
     """
     Calculates and appends Normalized Difference Vegetation Index (NDVI) to the image.

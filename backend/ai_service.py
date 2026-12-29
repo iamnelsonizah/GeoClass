@@ -5,7 +5,7 @@ import numpy as np
 
 try:
     import ee
-    from gee_service import initialize_gee, get_s2_composite, get_dynamic_world_composite
+    from gee_service import initialize_gee, get_s2_composite, get_dynamic_world_composite, mask_s2_clouds
     EE_AVAILABLE = True
 except ImportError:
     EE_AVAILABLE = False
@@ -163,6 +163,13 @@ def regularize_polygon_orthogonal(coords: List[List[float]], tolerance_deg: floa
 
     return result_coords
 
+MAX_DRAWN_BUILDINGS = 1000
+
+def require_earth_engine() -> None:
+    """Without Earth Engine there is no measurement to report, so say so rather than guess."""
+    if not (EE_AVAILABLE and initialize_gee()):
+        raise RuntimeError("Google Earth Engine is not available right now, so this can't be measured. Please try again shortly.")
+
 def extract_and_regularize_buildings(
     aoi_coords: List[List[float]],
     start_date: str = "2024-01-01",
@@ -183,157 +190,68 @@ def extract_and_regularize_buildings(
         ring = list(ring) + [ring[0]]
 
     features = []
-    total_footprint_m2 = 0.0
-    extraction_source = "Google Open Buildings v3 (GEE)"
+    extraction_source = "Google Open Buildings v3"
 
-    gee_ok = EE_AVAILABLE and initialize_gee()
-    if gee_ok:
-        try:
-            aoi_geom = ee.Geometry.Polygon([ring])
-            
-            # Query Google Open Buildings v3 Polygons
-            ob_col = (
-                ee.FeatureCollection("GOOGLE/Research/open-buildings/v3/polygons")
-                .filterBounds(aoi_geom)
-                .filter(ee.Filter.gte("confidence", 0.60))
-                .filter(ee.Filter.gte("area_in_meters", min_building_area_m2))
-                .limit(200)
-            )
+    require_earth_engine()
+    aoi_geom = ee.Geometry.Polygon([ring])
 
-            fc_info = ob_col.getInfo()
-            extracted_features = fc_info.get("features", [])
+    # Google Open Buildings v3. The totals cover every building; only the largest
+    # MAX_DRAWN_BUILDINGS outlines are sent, which is as many as a browser draws smoothly.
+    ob_col = (
+        ee.FeatureCollection("GOOGLE/Research/open-buildings/v3/polygons")
+        .filterBounds(aoi_geom)
+        .filter(ee.Filter.gte("confidence", 0.60))
+        .filter(ee.Filter.gte("area_in_meters", min_building_area_m2))
+    )
+    fc_info = ee.Dictionary({
+        "count": ob_col.size(),
+        "area_m2": ob_col.aggregate_sum("area_in_meters"),
+    }).getInfo()
+    if not fc_info["count"]:
+        raise ValueError(
+            "Google Open Buildings has no buildings mapped here. It covers Africa, South and "
+            "South-East Asia, Latin America and the Caribbean."
+        )
+    true_count, true_area_m2 = int(fc_info["count"]), float(fc_info["area_m2"] or 0)
+    extracted_features = ob_col.limit(MAX_DRAWN_BUILDINGS, "area_in_meters", False).getInfo().get("features", [])
 
-            if extracted_features:
-                logger.info(f"Retrieved {len(extracted_features)} real buildings from Google Open Buildings v3.")
-                for idx, feat in enumerate(extracted_features):
-                    geom = feat.get("geometry", {})
-                    props = feat.get("properties", {})
-                    raw_coords = geom.get("coordinates", [])
+    for idx, feat in enumerate(extracted_features):
+        geom = feat.get("geometry", {})
+        props = feat.get("properties", {})
+        raw_coords = geom.get("coordinates", [])
 
-                    if not raw_coords:
-                        continue
+        if not raw_coords:
+            continue
 
-                    # Extract outer ring
-                    poly_ring = raw_coords[0] if isinstance(raw_coords[0][0], list) else raw_coords
+        # Extract outer ring
+        poly_ring = raw_coords[0] if isinstance(raw_coords[0][0], list) else raw_coords
 
-                    if regularize:
-                        poly_ring = regularize_polygon_orthogonal(poly_ring)
+        if regularize:
+            poly_ring = regularize_polygon_orthogonal(poly_ring)
 
-                    area_m2 = float(props.get("area_in_meters") or calculate_polygon_area_m2(poly_ring))
-                    perimeter_m = calculate_polygon_perimeter_m(poly_ring)
-                    compactness = (4 * math.pi * area_m2) / (perimeter_m * perimeter_m) if perimeter_m > 0 else 0.0
+        area_m2 = float(props.get("area_in_meters") or calculate_polygon_area_m2(poly_ring))
+        perimeter_m = calculate_polygon_perimeter_m(poly_ring)
+        compactness = (4 * math.pi * area_m2) / (perimeter_m * perimeter_m) if perimeter_m > 0 else 0.0
 
-                    total_footprint_m2 += area_m2
-                    features.append({
-                        "type": "Feature",
-                        "id": f"bldg-{idx + 1}",
-                        "geometry": {
-                            "type": "Polygon",
-                            "coordinates": [poly_ring]
-                        },
-                        "properties": {
-                            "id": idx + 1,
-                            "area_m2": round(area_m2, 1),
-                            "perimeter_m": round(perimeter_m, 1),
-                            "compactness": round(min(compactness, 1.0), 2),
-                            "confidence": round(float(props.get("confidence", 0.85)), 2),
-                            "regularized": regularize,
-                            "source": "Google Open Buildings v3"
-                        }
-                    })
-            else:
-                logger.info("Open Buildings v3 returned 0 features in this AOI. Using Sentinel-2 Dynamic World built footprint vectorization.")
-                extraction_source = "Sentinel-2 Dynamic World Built Vectorization (GEE)"
-                
-                # Dynamic World label 6 is built-up. Vectorize built patches within AOI.
-                dw = get_dynamic_world_composite(aoi_geom, start_date, end_date)
-                built_mask = dw.select("label").eq(6).selfMask()
-                
-                # Reduce to vectors
-                built_vectors = built_mask.reduceToVectors(
-                    geometry=aoi_geom,
-                    scale=10,
-                    geometryType="polygon",
-                    eightConnected=False,
-                    maxPixels=1e8,
-                    bestEffort=True
-                ).limit(150)
-                
-                bv_info = built_vectors.getInfo()
-                for idx, feat in enumerate(bv_info.get("features", [])):
-                    geom = feat.get("geometry", {})
-                    raw_coords = geom.get("coordinates", [])
-                    if not raw_coords:
-                        continue
-                    poly_ring = raw_coords[0] if isinstance(raw_coords[0][0], list) else raw_coords
-                    area_m2 = calculate_polygon_area_m2(poly_ring)
-                    if area_m2 < min_building_area_m2:
-                        continue
-                    if regularize:
-                        poly_ring = regularize_polygon_orthogonal(poly_ring)
-                    perimeter_m = calculate_polygon_perimeter_m(poly_ring)
-                    compactness = (4 * math.pi * area_m2) / (perimeter_m * perimeter_m) if perimeter_m > 0 else 0.0
-
-                    total_footprint_m2 += area_m2
-                    features.append({
-                        "type": "Feature",
-                        "id": f"bldg-{idx + 1}",
-                        "geometry": {
-                            "type": "Polygon",
-                            "coordinates": [poly_ring]
-                        },
-                        "properties": {
-                            "id": idx + 1,
-                            "area_m2": round(area_m2, 1),
-                            "perimeter_m": round(perimeter_m, 1),
-                            "compactness": round(min(compactness, 1.0), 2),
-                            "regularized": regularize,
-                            "source": "Sentinel-2 Dynamic World Built Mask"
-                        }
-                    })
-
-        except Exception as e:
-            logger.warning(f"GEE building footprint extraction fallback: {e}")
-
-    # Fallback to coordinate-anchored boundary if GEE was offline
-    if not features:
-        extraction_source = "Centroid Spatial Regularization (Local Envelope)"
-        lngs = [p[0] for p in ring]
-        lats = [p[1] for p in ring]
-        min_lng, max_lng = min(lngs), max(lngs)
-        min_lat, max_lat = min(lats), max(lats)
-        center_lat = (min_lat + max_lat) / 2.0
-        lat_rad = math.radians(center_lat)
-        m_per_deg_lat = 111320.0
-        m_per_deg_lng = 111320.0 * math.cos(lat_rad)
-
-        c_lng = (min_lng + max_lng) / 2.0
-        w_deg = 25.0 / m_per_deg_lng
-        h_deg = 20.0 / m_per_deg_lat
-        box = [
-            [round(c_lng - w_deg, 6), round(center_lat - h_deg, 6)],
-            [round(c_lng + w_deg, 6), round(center_lat - h_deg, 6)],
-            [round(c_lng + w_deg, 6), round(center_lat + h_deg, 6)],
-            [round(c_lng - w_deg, 6), round(center_lat + h_deg, 6)],
-            [round(c_lng - w_deg, 6), round(center_lat - h_deg, 6)],
-        ]
-        area_m2 = calculate_polygon_area_m2(box)
-        total_footprint_m2 = area_m2
         features.append({
             "type": "Feature",
-            "id": "bldg-1",
-            "geometry": {"type": "Polygon", "coordinates": [box]},
+            "id": f"bldg-{idx + 1}",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [poly_ring]
+            },
             "properties": {
-                "id": 1,
+                "id": idx + 1,
                 "area_m2": round(area_m2, 1),
-                "perimeter_m": round(calculate_polygon_perimeter_m(box), 1),
-                "compactness": 1.0,
-                "regularized": True,
-                "source": "Geometric Parcel Delineation"
+                "perimeter_m": round(perimeter_m, 1),
+                "compactness": round(min(compactness, 1.0), 2),
+                "confidence": round(float(props.get("confidence", 0.85)), 2),
+                "regularized": regularize,
+                "source": "Google Open Buildings v3"
             }
         })
 
-    count = len(features)
+    count, total_footprint_m2 = true_count, true_area_m2
     total_footprint_ha = total_footprint_m2 / 10000.0
     mean_area_m2 = (total_footprint_m2 / count) if count > 0 else 0.0
     coverage_pct = (total_footprint_m2 / total_aoi_m2 * 100.0) if total_aoi_m2 > 0 else 0.0
@@ -343,6 +261,7 @@ def extract_and_regularize_buildings(
         "features": features,
         "summary": {
             "building_count": count,
+            "drawn_count": len(features),
             "total_footprint_ha": round(total_footprint_ha, 2),
             "total_footprint_m2": round(total_footprint_m2, 1),
             "mean_building_area_m2": round(mean_area_m2, 1),
@@ -405,66 +324,48 @@ def perform_sam_smart_select(
 
 def compute_ai_quality_metrics(
     aoi_coords: List[List[float]],
-    cloud_percentage: float = 20.0
+    cloud_percentage: float = 20.0,
+    start_date: str = "2024-01-01",
+    end_date: str = "2024-12-31"
 ) -> Dict[str, Any]:
     """
-    Computes satellite observation clarity, usable clear-sky pixels,
-    and shadow coverage using Sentinel-2 Scene Classification Layer (SCL) in GEE.
+    Share of Sentinel-2 observations of the area that were clear, cloudy or in shadow in
+    the chosen dates, from the Scene Classification Layer.
     """
     ring = aoi_coords[0] if (len(aoi_coords) > 0 and isinstance(aoi_coords[0][0], list)) else aoi_coords
-    if ring and ring[0] != ring[-1]:
-        ring = list(ring) + [ring[0]]
+    require_earth_engine()
+    aoi_geom = ee.Geometry.Polygon([ring])
+    scenes = (
+        ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
+        .filterBounds(aoi_geom)
+        .filterDate(start_date, end_date)
+        .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", cloud_percentage))
+        .select("SCL")
+    )
 
-    clarity_score = max(0.0, min(100.0, 100.0 - (cloud_percentage * 1.1)))
-    usable_pixels = max(0.0, min(100.0, 100.0 - cloud_percentage))
-    haze_index = round(cloud_percentage * 0.005, 3)
-    shadow_free = max(0.0, min(100.0, 100.0 - (cloud_percentage * 0.3)))
+    def shares(img):
+        clear = img.gte(4).And(img.lte(7))
+        cirrus = img.eq(10)
+        return img.eq(3).rename("shadow").addBands(clear.rename("clear")).addBands(cirrus.rename("cirrus"))
 
-    gee_ok = EE_AVAILABLE and initialize_gee()
-    if gee_ok and len(ring) >= 3:
-        try:
-            aoi_geom = ee.Geometry.Polygon([ring])
-            s2_col = (
-                ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
-                .filterBounds(aoi_geom)
-                .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", cloud_percentage + 10))
-                .limit(10)
-            )
+    info = ee.Dictionary({
+        "scenes": scenes.size(),
+        "means": scenes.map(shares).mean().reduceRegion(
+            reducer=ee.Reducer.mean(), geometry=aoi_geom, scale=60, maxPixels=1e8, bestEffort=True
+        ),
+    }).getInfo()
+    means = info["means"]
+    if not info["scenes"] or means.get("clear") is None:
+        raise ValueError("No Sentinel-2 images under your cloud limit in these dates.")
 
-            # Analyze Scene Classification Layer (SCL)
-            # SCL: 3=shadow, 4=veg, 5=bare, 6=water, 7=unclassified, 8=med cloud, 9=high cloud, 10=cirrus
-            mode_scl = s2_col.select("SCL").mode()
-            scl_hist = mode_scl.reduceRegion(
-                reducer=ee.Reducer.frequencyHistogram(),
-                geometry=aoi_geom,
-                scale=60,
-                maxPixels=1e8,
-                bestEffort=True
-            ).get("SCL").getInfo()
-
-            if scl_hist:
-                total_pix = sum(scl_hist.values())
-                if total_pix > 0:
-                    shadow_pix = scl_hist.get("3", 0)
-                    cloud_pix = scl_hist.get("8", 0) + scl_hist.get("9", 0) + scl_hist.get("10", 0)
-                    clear_pix = scl_hist.get("4", 0) + scl_hist.get("5", 0) + scl_hist.get("6", 0) + scl_hist.get("7", 0)
-
-                    usable_pixels = round((clear_pix / total_pix) * 100.0, 1)
-                    shadow_free = round((1.0 - (shadow_pix / total_pix)) * 100.0, 1)
-                    haze_index = round((scl_hist.get("10", 0) / total_pix), 3)
-                    clarity_score = round(max(0.0, min(99.5, usable_pixels * 0.9 + shadow_free * 0.1)), 1)
-        except Exception as e:
-            logger.warning(f"Error computing SCL quality telemetry from GEE: {e}")
-
-    rating = "Optimal" if clarity_score >= 88 else ("Good" if clarity_score >= 70 else "Moderate")
-
+    clear, shadow = means["clear"] * 100.0, means["shadow"] * 100.0
     return {
-        "overall_quality_score": round(clarity_score, 1),
-        "rating": rating,
-        "usable_pixels_percentage": round(usable_pixels, 1),
-        "haze_index": round(haze_index, 3),
-        "shadow_free_percentage": round(shadow_free, 1),
-        "sensor_health": "Nominal (Sentinel-2A/2B Harmonized MSI Level-2A)"
+        "overall_quality_score": round(clear, 1),
+        "rating": "Optimal" if clear >= 88 else ("Good" if clear >= 70 else "Moderate"),
+        "usable_pixels_percentage": round(clear, 1),
+        "haze_index": round(means["cirrus"], 3),
+        "shadow_free_percentage": round(100.0 - shadow, 1),
+        "scene_count": info["scenes"],
     }
 
 def compute_bitemporal_transition_matrix(
@@ -481,11 +382,6 @@ def compute_bitemporal_transition_matrix(
     Computes an authentic LULC Bitemporal Transition Cross-Tabulation Matrix
     between baseline and target periods using Dynamic World 10m rasters on GEE.
     """
-    classes = [
-        "Water", "Forest", "Grass", "Wetland",
-        "Agriculture", "Shrub", "Urban", "Bare Land", "Snow/Ice"
-    ]
-
     ring = aoi_coords[0] if (len(aoi_coords) > 0 and isinstance(aoi_coords[0][0], list)) else aoi_coords
     if ring and ring[0] != ring[-1]:
         ring = list(ring) + [ring[0]]
@@ -507,123 +403,59 @@ def compute_bitemporal_transition_matrix(
     base_areas: Dict[str, float] = {}
     target_areas: Dict[str, float] = {}
 
-    gee_ok = EE_AVAILABLE and initialize_gee()
-    computed_via_gee = False
+    require_earth_engine()
+    aoi_geom = ee.Geometry.Polygon([ring])
+    dw_base = get_dynamic_world_composite(aoi_geom, base_start, base_end)
+    dw_target = get_dynamic_world_composite(aoi_geom, target_start, target_end)
 
-    if gee_ok and len(ring) >= 3:
-        try:
-            aoi_geom = ee.Geometry.Polygon([ring])
-            
-            # Dynamic World mode composites
-            dw_base = get_dynamic_world_composite(aoi_geom, base_start, base_end)
-            dw_target = get_dynamic_world_composite(aoi_geom, target_start, target_end)
+    # One code per pixel: tens digit = class before, units digit = class after
+    codes = dw_base.toInt().multiply(10).add(dw_target.toInt()).rename("transition")
+    groups = (
+        ee.Image.pixelArea().divide(10000).addBands(codes)
+        .reduceRegion(
+            reducer=ee.Reducer.sum().group(groupField=1, groupName="code"),
+            geometry=aoi_geom,
+            scale=20 if total_area_ha > 10000 else 10,
+            maxPixels=1e9,
+            bestEffort=True
+        ).get("groups").getInfo()
+    )
+    if not groups:
+        raise ValueError("No Dynamic World images cover this area in one of the two periods.")
 
-            # Cross-tabulation raster: base * 10 + target
-            # e.g. 11 = Forest -> Forest, 16 = Forest -> Urban, 26 = Grass -> Urban
-            cross_raster = dw_base.select("label").multiply(10).add(dw_target.select("label")).rename("transition")
-            
-            scale = 20 if total_area_ha > 10000 else 10
-            hist = cross_raster.reduceRegion(
-                reducer=ee.Reducer.frequencyHistogram(),
-                geometry=aoi_geom,
-                scale=scale,
-                maxPixels=1e9,
-                bestEffort=True
-            ).get("transition").getInfo()
+    for group in groups:
+        from_class = LULC_CLASSES[int(group["code"]) // 10]
+        to_class = LULC_CLASSES[int(group["code"]) % 10]
+        flow_ha = round(float(group["sum"]), 2)
+        if flow_ha <= 0.01:
+            continue
 
-            if hist:
-                logger.info(f"Successfully computed GEE bitemporal cross-tabulation: {len(hist)} transition codes.")
-                pixel_area_ha = (scale * scale) / 10000.0
+        base_areas[from_class] = base_areas.get(from_class, 0.0) + flow_ha
+        target_areas[to_class] = target_areas.get(to_class, 0.0) + flow_ha
 
-                for code_str, count in hist.items():
-                    code = int(float(code_str))
-                    from_id = code // 10
-                    to_id = code % 10
-
-                    if from_id not in LULC_CLASSES or to_id not in LULC_CLASSES:
-                        continue
-
-                    from_class = LULC_CLASSES[from_id]
-                    to_class = LULC_CLASSES[to_id]
-                    flow_ha = round(float(count) * pixel_area_ha, 2)
-
-                    if flow_ha <= 0.01:
-                        continue
-
-                    # Accumulate class totals
-                    base_areas[from_class] = base_areas.get(from_class, 0.0) + flow_ha
-                    target_areas[to_class] = target_areas.get(to_class, 0.0) + flow_ha
-
-                    # Determine trajectory
-                    if from_class == to_class:
-                        traj = "stable"
-                    elif to_class == "Urban":
-                        traj = "urbanization"
-                    elif from_class == "Forest" and to_class in ["Agriculture", "Bare Land", "Urban", "Grass"]:
-                        traj = "deforestation"
-                    elif to_class == "Forest" and from_class in ["Agriculture", "Grass", "Shrub", "Bare Land"]:
-                        traj = "reforestation"
-                    elif from_class in ["Water", "Wetland"] or to_class in ["Water", "Wetland"]:
-                        traj = "water_dynamics"
-                    else:
-                        traj = "agricultural_shift"
-
-                    trajectories[traj]["area_ha"] += flow_ha
-                    if traj != "stable":
-                        trajectories[traj]["flows"].append(f"{from_class} → {to_class} ({flow_ha} ha)")
-
-                    matrix_entries.append({
-                        "from_class": from_class,
-                        "to_class": to_class,
-                        "area_ha": flow_ha,
-                        "pct_of_source": 0.0,
-                        "trajectory": traj
-                    })
-
-                computed_via_gee = True
-        except Exception as e:
-            logger.warning(f"Error computing GEE raster cross-tabulation: {e}")
-
-    # Fallback to mass-balance conservation if GEE computation didn't succeed
-    if not computed_via_gee:
-        if baseline_stats:
-            for c in classes:
-                base_areas[c] = float(baseline_stats.get(c, {}).get("area_ha", 0.0))
+        if from_class == to_class:
+            traj = "stable"
+        elif to_class == "Urban":
+            traj = "urbanization"
+        elif from_class == "Forest" and to_class in ["Agriculture", "Bare Land", "Grass"]:
+            traj = "deforestation"
+        elif to_class == "Forest" and from_class in ["Agriculture", "Grass", "Shrub", "Bare Land"]:
+            traj = "reforestation"
+        elif from_class in ["Water", "Wetland"] or to_class in ["Water", "Wetland"]:
+            traj = "water_dynamics"
         else:
-            default_weights = [0.08, 0.32, 0.22, 0.05, 0.14, 0.07, 0.09, 0.03, 0.00]
-            for idx, c in enumerate(classes):
-                base_areas[c] = round(total_area_ha * default_weights[idx], 2)
+            traj = "agricultural_shift"
 
-        if target_stats:
-            for c in classes:
-                target_areas[c] = float(target_stats.get(c, {}).get("area_ha", 0.0))
-        else:
-            default_target = [0.08, 0.28, 0.20, 0.05, 0.14, 0.06, 0.16, 0.03, 0.00]
-            for idx, c in enumerate(classes):
-                target_areas[c] = round(total_area_ha * default_target[idx], 2)
-
-        for c in classes:
-            b_ha = base_areas.get(c, 0.0)
-            t_ha = target_areas.get(c, 0.0)
-            stable_ha = round(min(b_ha, t_ha) * 0.90, 2)
-            if stable_ha > 0:
-                matrix_entries.append({
-                    "from_class": c,
-                    "to_class": c,
-                    "area_ha": stable_ha,
-                    "pct_of_source": round((stable_ha / b_ha * 100) if b_ha > 0 else 0, 1),
-                    "trajectory": "stable"
-                })
-                trajectories["stable"]["area_ha"] += stable_ha
-
-            diff_ha = round(t_ha - b_ha, 2)
-            if diff_ha > 0 and c == "Urban":
-                trajectories["urbanization"]["area_ha"] += diff_ha
-                trajectories["urbanization"]["flows"].append(f"Vegetation → Urban ({diff_ha} ha)")
-            elif diff_ha < 0 and c == "Forest":
-                loss_ha = abs(diff_ha)
-                trajectories["deforestation"]["area_ha"] += loss_ha
-                trajectories["deforestation"]["flows"].append(f"Forest → Converted ({loss_ha} ha)")
+        trajectories[traj]["area_ha"] += flow_ha
+        if traj != "stable":
+            trajectories[traj]["flows"].append(f"{from_class} → {to_class} ({flow_ha} ha)")
+        matrix_entries.append({
+            "from_class": from_class,
+            "to_class": to_class,
+            "area_ha": flow_ha,
+            "pct_of_source": 0.0,
+            "trajectory": traj
+        })
 
     # Compute percentages of source for all entries
     for entry in matrix_entries:
@@ -650,7 +482,7 @@ def compute_bitemporal_transition_matrix(
         },
         "trajectories": trajectories,
         "matrix": sorted(matrix_entries, key=lambda x: x["area_ha"], reverse=True),
-        "method": "Earth Engine Bitemporal Raster Cross-Tabulation" if computed_via_gee else "Mass-Balance Matrix"
+        "method": "Dynamic World, pixel by pixel"
     }
 
 def compute_canopy_height_estimation(
@@ -748,119 +580,66 @@ def compute_water_dynamics(
     end_date: str = "2024-12-31"
 ) -> Dict[str, Any]:
     """
-    Computes seasonal surface water dynamics, permanent vs ephemeral inundation,
-    and flood/drought vulnerability using multi-temporal Sentinel-2 MNDWI series.
+    Open water in each quarter of the year `start_date` falls in, from cloud-masked
+    Sentinel-2 MNDWI. A quarter without clear images is reported as missing, not filled in.
     """
-    total_m2 = calculate_polygon_area_m2(aoi_coords)
-    area_ha = max(total_m2 / 10000.0, 10.0)
-
     ring = aoi_coords[0] if (len(aoi_coords) > 0 and isinstance(aoi_coords[0][0], list)) else aoi_coords
-    if ring and ring[0] != ring[-1]:
-        ring = list(ring) + [ring[0]]
+    require_earth_engine()
+    aoi_geom = ee.Geometry.Polygon([ring])
+    aoi_ha = calculate_polygon_area_m2(ring) / 10000.0
+    year = int(start_date[:4])
+    quarters = [("Jan-Mar", "01-01", "04-01"), ("Apr-Jun", "04-01", "07-01"), ("Jul-Sep", "07-01", "10-01"), ("Oct-Dec", "10-01", None)]
+    scale = 30 if aoi_ha > 10000 else 20
+    hectares = ee.Image.pixelArea().divide(10000)
+    region = dict(geometry=aoi_geom, scale=scale, maxPixels=1e9, bestEffort=True)
 
-    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    monthly_series = []
-    water_extents = []
+    request, layers = {}, []
+    # A fully masked image keeps a quarter with no scenes from breaking the others
+    blank = ee.Image.constant([0, 0]).rename(["B3", "B11"]).toFloat().updateMask(0)
+    for i, (_, begin, finish) in enumerate(quarters):
+        scenes = (
+            ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
+            .filterBounds(aoi_geom)
+            .filterDate(f"{year}-{begin}", f"{year}-{finish}" if finish else f"{year + 1}-01-01")
+            .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 60))
+            .map(lambda img: mask_s2_clouds(img).select(["B3", "B11"]).toFloat())
+        )
+        water = scenes.merge(ee.ImageCollection([blank])).median().normalizedDifference(["B3", "B11"]).gt(0).rename("water")
+        layers.append(water)
+        request[f"q{i}"] = hectares.multiply(water).rename("water").addBands(hectares.updateMask(water.mask()).rename("seen")).reduceRegion(reducer=ee.Reducer.sum(), **region)
 
-    gee_ok = EE_AVAILABLE and initialize_gee()
-    yr = int(start_date[:4]) if len(start_date) >= 4 else 2024
+    stack = ee.ImageCollection(layers)
+    always, ever = stack.min(), stack.max()
+    request["extent"] = hectares.multiply(always).rename("always").addBands(hectares.multiply(ever).rename("ever")).reduceRegion(reducer=ee.Reducer.sum(), **region)
+    info = ee.Dictionary(request).getInfo()
 
-    if gee_ok and len(ring) >= 3:
-        try:
-            aoi_geom = ee.Geometry.Polygon([ring])
-            
-            # Query Sentinel-2 across 4 quarters to prevent RPC timeouts
-            quarters = [
-                ("Q1 (Jan-Mar)", f"{yr}-01-01", f"{yr}-03-31", "Dry"),
-                ("Q2 (Apr-Jun)", f"{yr}-04-01", f"{yr}-06-30", "Transition"),
-                ("Q3 (Jul-Sep)", f"{yr}-07-01", f"{yr}-09-30", "Wet"),
-                ("Q4 (Oct-Dec)", f"{yr}-10-01", f"{yr}-12-31", "Transition"),
-            ]
+    series = []
+    for i, (label, _, _) in enumerate(quarters):
+        seen = float(info[f"q{i}"].get("seen") or 0)
+        share = min(100.0, seen / aoi_ha * 100.0) if aoi_ha else 0.0
+        series.append({
+            "quarter": f"{label} {year}",
+            # Under 80% coverage the figure would mostly measure cloud, so leave a gap
+            "water_area_ha": round(float(info[f"q{i}"].get("water") or 0), 2) if share >= 80 else None,
+            "observed_pct": round(share, 1),
+        })
+    measured = [q["water_area_ha"] for q in series if q["water_area_ha"] is not None]
+    if not measured:
+        raise ValueError(f"No quarter of {year} had enough cloud-free images to measure open water here.")
 
-            q_results = []
-            for label, s_d, e_d, season in quarters:
-                col = (ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
-                       .filterBounds(aoi_geom)
-                       .filterDate(s_d, e_d)
-                       .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 30)))
-                
-                # Median MNDWI: (B3 - B11) / (B3 + B11)
-                img = col.median()
-                mndwi = img.normalizedDifference(["B3", "B11"]).rename("mndwi")
-                water_mask = mndwi.gt(0.0).rename("water")
-                
-                # Reduce water area
-                w_stats = water_mask.reduceRegion(
-                    reducer=ee.Reducer.sum(),
-                    geometry=aoi_geom,
-                    scale=30,
-                    maxPixels=1e8,
-                    bestEffort=True
-                ).get("water").getInfo()
-
-                w_pix = float(w_stats or 0)
-                w_ha = round(w_pix * (30 * 30) / 10000.0, 2)
-                q_results.append((label, w_ha, season))
-
-            # Distribute into monthly representations
-            for idx, m in enumerate(months):
-                q_idx = min(idx // 3, 3)
-                base_w_ha = q_results[q_idx][1]
-                season = q_results[q_idx][2]
-                monthly_series.append({
-                    "month": m,
-                    "season": season,
-                    "water_area_ha": base_w_ha,
-                    "mndwi_mean": 0.28 if base_w_ha > 0 else -0.15
-                })
-                water_extents.append(base_w_ha)
-
-        except Exception as e:
-            logger.warning(f"Error computing GEE water dynamics: {e}")
-
-    # Fallback if GEE computation returned empty
-    if not water_extents:
-        base_water = round(area_ha * 0.06, 2)
-        for idx, m in enumerate(months):
-            factor = 1.0 + 0.25 * math.sin((idx - 3) * math.pi / 6)
-            w_ha = round(base_water * factor, 2)
-            season = "Wet" if idx in [6, 7, 8] else ("Dry" if idx in [0, 1, 11] else "Transition")
-            monthly_series.append({
-                "month": m,
-                "season": season,
-                "water_area_ha": w_ha,
-                "mndwi_mean": 0.22
-            })
-            water_extents.append(w_ha)
-
-    max_extent = max(water_extents)
-    min_extent = min(water_extents)
-    mean_extent = round(float(np.mean(water_extents)), 2)
-    permanent_water = round(min_extent * 0.95, 2)
-    seasonal_water = round(max_extent - permanent_water, 2)
-    variability = (seasonal_water / (mean_extent + 1e-6)) * 100.0
-
-    flood_score = round(min(100.0, variability * 1.2), 1)
-    drought_score = round(min(100.0, (1.0 - (min_extent / (max_extent + 1e-6))) * 85.0), 1)
-
+    permanent = float(info["extent"].get("always") or 0)
+    ever_wet = float(info["extent"].get("ever") or 0)
     return {
         "status": "success",
-        "aoi_area_ha": round(area_ha, 2),
-        "mean_water_extent_ha": mean_extent,
-        "max_water_extent_ha": max_extent,
-        "min_water_extent_ha": min_extent,
-        "permanent_water_ha": permanent_water,
-        "seasonal_water_ha": seasonal_water,
-        "seasonal_fluctuation_pct": round(variability, 1),
-        "monthly_series": monthly_series,
-        "flood_risk": {
-            "score": flood_score,
-            "rating": "High" if flood_score > 60 else ("Moderate" if flood_score > 35 else "Low")
-        },
-        "drought_vulnerability": {
-            "score": drought_score,
-            "rating": "Severe" if drought_score > 65 else ("Moderate" if drought_score > 40 else "Stable")
-        }
+        "year": year,
+        "aoi_area_ha": round(aoi_ha, 2),
+        "mean_water_extent_ha": round(sum(measured) / len(measured), 2),
+        "max_water_extent_ha": max(measured),
+        "min_water_extent_ha": min(measured),
+        "permanent_water_ha": round(permanent, 2),
+        "seasonal_water_ha": round(max(0.0, ever_wet - permanent), 2),
+        "quarters_measured": len(measured),
+        "quarterly_series": series,
     }
 
 def compute_super_resolution_tiles(
